@@ -40,6 +40,9 @@ class FakeEmbedder(EmbeddingProvider):
     def embed_query(self, text: str) -> list[float]:
         return self._vec(text)
 
+    def embed_queries(self, texts: list[str], *, instruction: str | None = None) -> list[list[float]]:
+        return [self._vec(t) for t in texts]
+
     def dimension(self) -> int:
         return self._dim
 
@@ -64,3 +67,19 @@ class FakeLLM:
         content = answer(messages) if callable(answer) else answer
         return LLMResult(content=content, model=self.model_name, duration_ms=1.0, prompt_tokens=10,
                          completion_tokens=5)
+
+
+class BagOfWordsEmbedder(FakeEmbedder):
+    """Word-overlap vectors: texts sharing words are similar (meaningful cosine in discovery tests)."""
+
+    def __init__(self, model: str = "fake-bow:1", dim: int = 512) -> None:
+        super().__init__(model=model, dim=dim)
+
+    def _vec(self, text: str) -> list[float]:
+        import re
+
+        v = [0.0] * self._dim
+        for word in re.findall(r"\w{4,}", text.lower()):
+            v[int(hashlib.sha1(word.encode()).hexdigest(), 16) % self._dim] += 1.0
+        norm = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / norm for x in v]

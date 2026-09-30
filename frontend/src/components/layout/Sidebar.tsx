@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { useFeatures } from "../../hooks/useFeatures";
 
 interface NavItem {
@@ -11,14 +11,17 @@ const NAV: NavItem[] = [
   { label: "Dashboard", to: "/" },
   { label: "Knowledge Base", to: "/kb" },
   { label: "Catalogo requisiti", to: "/requirements" },
-  { label: "Nuova analisi", phase: 7 },
-  { label: "Analisi in corso", phase: 7 },
+  { label: "Nuova analisi", to: "/analyses/new" },
+  { label: "Analisi", to: "/analyses" },
   { label: "Storico analisi", phase: 10 },
   { label: "Impostazioni", phase: 12 },
 ];
 
 export function Sidebar() {
   const features = useFeatures();
+  const { pathname } = useLocation();
+  // "Analisi" covers the list and each analysis, not the "Nuova analisi" form.
+  const isActive = (to: string, active: boolean) => (to === "/analyses" ? active && pathname !== "/analyses/new" : active);
   const nav = features.debug_rag ? [...NAV, { label: "Debug RAG", to: "/debug/rag" }] : NAV;
   return (
     <aside className="sidebar">
@@ -30,7 +33,7 @@ export function Sidebar() {
         {nav.map((item) =>
           item.to ? (
             <NavLink key={item.label} to={item.to} end={item.to === "/"}
-              className={({ isActive }) => `nav-item${isActive ? " nav-item--active" : ""}`}>
+              className={({ isActive: active }) => `nav-item${isActive(item.to!, active) ? " nav-item--active" : ""}`}>
               {item.label}
             </NavLink>
           ) : (

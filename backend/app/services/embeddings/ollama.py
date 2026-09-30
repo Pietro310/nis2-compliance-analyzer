@@ -75,6 +75,10 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         query = f"Instruct: {self._query_instruction}\nQuery: {text}" if self._query_instruction else text
         return self._embed([query])[0]
 
+    def embed_queries(self, texts: list[str], *, instruction: str | None = None) -> list[list[float]]:
+        task = instruction or self._query_instruction
+        return self._embed([f"Instruct: {task}\nQuery: {t}" if task else t for t in texts])
+
     def dimension(self) -> int:
         if self._dimension is None:
             self._embed(["dimension probe"])

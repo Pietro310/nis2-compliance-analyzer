@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db, get_engine, get_session_factory
+from app.services.analysis.pipeline import AnalysisPipeline
+from app.services.analysis.service import AnalysisService
 from app.services.embeddings.base import EmbeddingProvider
 from app.services.embeddings.ollama import OllamaEmbeddingProvider
 from app.services.jobs import JobRunner, ThreadJobRunner
@@ -157,3 +159,33 @@ def get_requirements_service(
     factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> RequirementsService:
     return RequirementsService(session, settings, storage, llm, llm_runner, factory)
+
+
+@lru_cache
+def get_analysis_runner() -> JobRunner:
+    # One analysis at a time (spec §38); its LLM calls also share the MAX_CONCURRENT_LLM_JOBS slot.
+    return ThreadJobRunner(max_workers=1)
+
+
+def get_analysis_service(
+    session: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[FileStorage, Depends(get_file_storage)],
+    runner: Annotated[JobRunner, Depends(get_analysis_runner)],
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+    registry: Annotated[ParserRegistry, Depends(get_parser_registry)],
+    embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
+    llm: Annotated[LLMProvider, Depends(get_llm_provider)],
+) -> AnalysisService:
+    pipeline = AnalysisPipeline(factory, settings, storage, registry, embedder, llm)
+    return AnalysisService(session, settings, storage, runner, pipeline.run, llm.model_name, embedder.model_name)
+
+
+def build_analysis_service(session: Session) -> AnalysisService:
+    """Service outside a request (startup hooks)."""
+    settings = get_settings()
+    storage = FileStorage(settings)
+    llm, embedder = get_llm_provider(), get_embedding_provider()
+    pipeline = AnalysisPipeline(get_session_factory(), settings, storage, get_parser_registry(), embedder, llm)
+    return AnalysisService(session, settings, storage, get_analysis_runner(), pipeline.run, llm.model_name,
+                           embedder.model_name)

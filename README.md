@@ -19,7 +19,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 4 | Chunking + embedding + ingestione Qdrant | ✅ completata |
 | 5 | Retrieval ibrido + debug retrieval | ✅ completata |
 | 6 | Catalogo requisiti | ✅ completata |
-| 7 | Analisi documento aziendale | da fare |
+| 7 | Analisi documento aziendale (upload, parsing, struttura, classificazione, requisiti pertinenti) | ✅ completata |
 | 8 | Analisi LLM strutturata | da fare |
 | 9 | Requirements Engine | da fare |
 | 10 | Report + frontend risultati | da fare |
@@ -369,6 +369,47 @@ essenziali, 90 agli importanti.
 La proposta impiega ~20–90 s per requisito (un'inferenza alla volta): gira come job in background con
 avanzamento e annullamento (`/api/jobs`). Output LLM validato con Pydantic, un solo tentativo di correzione
 controllato; ogni prompt usato è registrato in `prompt_versions` (id, versione, SHA-256).
+
+## Analisi documento aziendale (Fase 7)
+
+Pagine **Nuova analisi** e **Analisi** (API `/api/documents/*`, `/api/analyses/*`). Pipeline asincrona (job in-process,
+un'analisi alla volta, polling dal frontend):
+
+```
+QUEUED → PARSING → DISCOVERING → PREPARED            (FAILED / CANCELLED in qualsiasi passo)
+         parsing    evidenze + embedding
+         struttura  classificazione e temi (Qwen, prompt document_classification v1.0.0)
+                    requisiti pertinenti
+```
+
+- **Upload** (`POST /api/documents/upload`): stesse regole della KB (formato verificato sul contenuto, MIME, dimensione,
+  struttura minima; cifrati/macro/legacy rifiutati), file salvato con nome UUID in `data/uploads/`. I documenti aziendali
+  **non entrano mai** nella Knowledge Base né in Qdrant: le evidenze e i loro vettori stanno in `document_chunks` (SQLite)
+  e vengono cancellati con l'analisi.
+- **Struttura**: indice delle sezioni, indicatori di qualità (documento senza intestazioni segnalato).
+- **Classificazione e temi**: il modello vede solo un **estratto** (indice + apertura di ogni sezione, budget
+  `ANALYSIS_CLASSIFICATION_MAX_TOKENS`), mai il documento intero. I temi sono scelti solo tra i domini del catalogo
+  (a)…p)) e ciascuno deve avere una **citazione letterale** verificata: i temi non verificati vengono scartati e mostrati.
+  La tipologia dichiarata dall'utente prevale su quella proposta (il disaccordo è segnalato). Se la classificazione
+  fallisce l'analisi prosegue con la sola corrispondenza semantica, con avviso.
+- **Requisiti pertinenti** (deterministico, nessun giudizio di conformità): requisiti applicabili al profilo
+  (essenziale/importante) confrontati per similarità semantica con le evidenze dei documenti; candidato se
+  similarità ≥ `ANALYSIS_CANDIDATE_MIN_SCORE` (0.62) oppure tema del documento corrispondente e similarità ≥
+  `ANALYSIS_CANDIDATE_DOMAIN_MIN_SCORE` (0.55). Per ogni requisito: punteggio, motivazioni e passaggi più simili con
+  citazione. Soglie calibrate su documenti di prova (politica accessi → 24 candidati, procedura incidenti → 14,
+  regolamento mensa → 0); vanno ricalibrate se cambia il modello di embedding.
+- **PREPARED**: l'utente conferma/modifica la selezione (`PATCH /api/analyses/{id}/requirements`, registrata come scelta
+  manuale). L'analisi requisito per requisito (RETRIEVING → ANALYZING → BUILDING_REPORT → COMPLETED) arriva con la Fase 8:
+  finché non c'è, la pagina lo dichiara esplicitamente e non produce valutazioni.
+- **Tracciabilità**: per ogni analisi modello LLM, embedding, impronta KB, versione catalogo, prompt (id, versione,
+  SHA-256), parametri, tempi per passo; eventi di audit per upload, parsing, classificazione, selezione, eliminazione.
+- **Ciclo di vita**: annulla (cooperativo), rilancia (se fallita/annullata), elimina (file, contenuto estratto, evidenze,
+  risultati, trace; resta l'audit). All'avvio le analisi interrotte dal riavvio diventano FAILED e gli upload mai
+  associati a un'analisi più vecchi di `ORPHAN_UPLOAD_TTL_HOURS` vengono eliminati. Con `RETAIN_UPLOADED_DOCUMENTS=false`
+  l'originale è cancellato dopo l'elaborazione (il contenuto estratto resta come evidenza).
+
+Tempi indicativi sul Mac mini: parsing < 0,1 s, evidenze + embedding ~1 s, classificazione 6–25 s per documento,
+requisiti pertinenti ~6 s alla prima analisi (embedding dei requisiti, poi in cache) e pochi ms dopo.
 
 ## Troubleshooting
 

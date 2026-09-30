@@ -95,6 +95,29 @@ class Settings(BaseSettings):
     embedding_num_ctx: int = 4096
     index_upsert_batch: int = 64
 
+    # --- Company document analysis (Phase 7) ------------------------------------
+    # Company documents are chunked finer than the KB: a chunk is the unit of evidence.
+    analysis_chunk_target_tokens: int = 350
+    analysis_chunk_overlap_tokens: int = 50
+    analysis_chunk_max_tokens: int = 450
+    # Budget of the document excerpt shown to the classifier (outline + section openings):
+    # the whole document is never sent to the model (spec §20).
+    analysis_classification_max_tokens: int = 3000
+    # Candidate requirement discovery: a requirement is a candidate when its best semantic
+    # match in the documents reaches `min_score`, or when a topic found in the document
+    # (policy domain, grounded by a quote) is one of its domains and the match reaches
+    # `domain_min_score`. Scores are cosine similarities of qwen3-embedding vectors.
+    # Calibrated on sample company documents (access-control policy, incident procedure,
+    # unrelated canteen rules): pertinent requirements score 0.62–0.76, generic ones
+    # 0.50–0.60, the unrelated document ≤ 0.32. Recalibrate if the embedding model changes.
+    analysis_candidate_min_score: float = 0.62
+    analysis_candidate_domain_min_score: float = 0.55
+    # Keep the original uploaded files after the analysis (extracted content and
+    # evidence are always kept until the analysis is deleted). Spec §43.
+    retain_uploaded_documents: bool = True
+    # Uploads never attached to an analysis are removed at startup after this delay.
+    orphan_upload_ttl_hours: int = 24
+
     # --- Health check ----------------------------------------------------------
     status_check_timeout_s: float = 3.0
 

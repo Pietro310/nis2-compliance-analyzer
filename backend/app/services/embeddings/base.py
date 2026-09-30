@@ -21,6 +21,14 @@ class EmbeddingProvider(ABC):
     def embed_query(self, text: str) -> list[float]:
         """Embed a retrieval query (may apply a query-side instruction)."""
 
+    def embed_queries(self, texts: list[str], *, instruction: str | None = None) -> list[list[float]]:
+        """Embed several queries with a task-specific instruction (default: the provider's own).
+
+        Used when the queries search something other than the Knowledge Base, e.g. the
+        passages of a company document that address a requirement.
+        """
+        return [self.embed_query(t) for t in texts]
+
     @abstractmethod
     def dimension(self) -> int:
         """Vector size, measured from the model's real output (never hardcoded)."""

@@ -65,6 +65,7 @@ class FileStorage:
         self._settings = settings
         settings.ensure_directories()
         self.kb_dir = settings.knowledge_base_dir
+        self.uploads_dir = settings.uploads_dir
         self.processed_dir = settings.processed_dir
         self.temp_dir = settings.temp_dir
 
@@ -112,6 +113,20 @@ class FileStorage:
 
     def delete_kb_file(self, stored_filename: str) -> None:
         self.kb_path(stored_filename).unlink(missing_ok=True)
+
+    # ------------------------------------------------------- company documents
+    def store_upload(self, received: ReceivedFile, stored_filename: str) -> Path:
+        target = _safe_join(self.uploads_dir, stored_filename)
+        shutil.move(received.temp_path, target)
+        os.chmod(target, 0o640)
+        return target
+
+    def upload_path(self, stored_filename: str) -> Path:
+        return _safe_join(self.uploads_dir, stored_filename)
+
+    def delete_upload(self, stored_filename: str | None) -> None:
+        if stored_filename:
+            self.upload_path(stored_filename).unlink(missing_ok=True)
 
     # ------------------------------------------------------ extracted content
     def write_processed(self, key: str, content: DocumentContent) -> str:

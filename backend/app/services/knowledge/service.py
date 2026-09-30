@@ -76,6 +76,17 @@ PAYLOAD_FIELDS = {"title", "issuer", "source_type", "document_type", "authority_
 PENDING_STATES = [KnowledgeStatus.UPLOADED.value, KnowledgeStatus.PARSING.value]
 
 
+def _fingerprint(parts: list[str]) -> str | None:
+    return hashlib.sha256("\n".join(sorted(parts)).encode()).hexdigest()[:16] if parts else None
+
+
+def kb_readiness(session: Session) -> tuple[int, str | None]:
+    """Number of usable reference sources and the Knowledge Base fingerprint (as in /kb/stats)."""
+    usable = [d for d in KnowledgeRepository(session).list_documents() if KnowledgeBaseService._is_usable(d)]
+    parts = [f"{d.document_id}|{v.version}|{v.checksum_sha256}" for d in usable if (v := d.current_version)]
+    return len(usable), _fingerprint(parts)
+
+
 def derive_document_id(filename: str) -> str:
     stem = filename.rsplit(".", 1)[0]
     slug = re.sub(r"[^A-Z0-9]+", "-", stem.upper()).strip("-")
@@ -140,10 +151,7 @@ class KnowledgeBaseService:
             for ts in (d.updated_at, *(v.updated_at for v in d.versions)):
                 if ts and (last_update is None or ts > last_update):
                     last_update = ts
-        fingerprint = (
-            hashlib.sha256("\n".join(sorted(fingerprint_parts)).encode()).hexdigest()[:16]
-            if fingerprint_parts else None
-        )
+        fingerprint = _fingerprint(fingerprint_parts)
         return KnowledgeStats(
             sources_total=len(docs),
             sources_active=sum(1 for d in docs if d.active),

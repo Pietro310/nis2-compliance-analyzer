@@ -54,8 +54,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             logger.warning("%d background jobs interrupted by the restart marked FAILED", interrupted)
     except Exception:  # noqa: BLE001
         logger.warning("Could not check interrupted jobs", exc_info=True)
+    try:
+        with get_session_factory()() as session:
+            service = dependencies.build_analysis_service(session)
+            interrupted = service.fail_interrupted()
+            orphans = service.cleanup_orphans()
+        if interrupted or orphans:
+            logger.warning("Analyses interrupted by the restart: %d marked FAILED; expired uploads removed: %d",
+                           interrupted, orphans)
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not check interrupted analyses", exc_info=True)
     yield
-    for runner in (dependencies.get_job_runner, dependencies.get_index_runner, dependencies.get_llm_runner):
+    for runner in (dependencies.get_job_runner, dependencies.get_index_runner, dependencies.get_llm_runner,
+                   dependencies.get_analysis_runner):
         if runner.cache_info().currsize:
             runner().shutdown()
     # Close long-lived HTTP clients if they were created.
@@ -111,8 +122,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(req: Request, exc: RequestValidationError) -> JSONResponse:
-        return _error(422, ErrorCode.VALIDATION_ERROR, "Invalid request.", _rid(req),
-                      details=exc.errors())
+        # Only loc/msg/type: `ctx` may hold exception objects and `input` may echo large payloads.
+        errors = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")}
+                  for e in exc.errors()]
+        return _error(422, ErrorCode.VALIDATION_ERROR, "Invalid request.", _rid(req), details=errors)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_handler(req: Request, exc: StarletteHTTPException) -> JSONResponse:

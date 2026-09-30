@@ -12,6 +12,19 @@ const LABELS: Record<string, string> = {
   KB_VERSION_UPDATED: "Dati versione modificati",
   KB_SOURCE_DISABLED: "Fonte disattivata",
   KB_SOURCE_ENABLED: "Fonte riattivata",
+  DOC_UPLOADED: "Documento caricato",
+  DOC_PARSED: "Documento elaborato",
+  DOC_PARSE_FAILED: "Elaborazione documento fallita",
+  DOC_CLASSIFIED: "Documento classificato",
+  DOC_CLASSIFICATION_FAILED: "Classificazione non riuscita",
+  DOC_FILE_DELETED: "File eliminato",
+  ANALYSIS_CREATED: "Analisi creata",
+  ANALYSIS_STARTED: "Analisi avviata",
+  ANALYSIS_CANDIDATES_DISCOVERED: "Requisiti pertinenti individuati",
+  ANALYSIS_PREPARED: "Pre-analisi completata",
+  ANALYSIS_FAILED: "Analisi fallita",
+  ANALYSIS_CANCELLED: "Analisi annullata",
+  ANALYSIS_SELECTION_UPDATED: "Selezione requisiti modificata",
 };
 
 function summary(e: AuditEvent): string {
@@ -29,6 +42,28 @@ function summary(e: AuditEvent): string {
     case "KB_SOURCE_UPDATED":
     case "KB_VERSION_UPDATED":
       return Object.keys((d.changes as object) ?? {}).join(", ");
+    case "DOC_UPLOADED":
+      return `${d.filename} · sha256 ${String(d.checksum_sha256).slice(0, 12)}…`;
+    case "DOC_PARSED":
+      return `${d.filename} · ${d.parser} v${d.parser_version} · ${d.blocks} blocchi · ${d.duration_ms} ms`;
+    case "DOC_PARSE_FAILED":
+      return `${d.filename} · ${d.error_code ?? d.status}${d.message ? `: ${d.message}` : ""}`;
+    case "DOC_CLASSIFIED":
+      return `${d.document_type} (confidenza ${d.confidence}) · temi ${(d.topics as string[]).join(", ") || "—"}`;
+    case "DOC_CLASSIFICATION_FAILED":
+      return `${d.error_code}: ${d.error}`;
+    case "ANALYSIS_STARTED":
+      return `LLM ${d.llm_model} · embedding ${d.embedding_model} · KB ${d.kb_fingerprint ?? "—"}`;
+    case "ANALYSIS_CANDIDATES_DISCOVERED":
+      return `${d.candidates} pertinenti su ${d.applicable} applicabili · ${d.chunks} evidenze`;
+    case "ANALYSIS_FAILED":
+    case "ANALYSIS_CANCELLED":
+      return `${d.stage ?? ""} ${d.message ?? ""}`.trim();
+    case "ANALYSIS_SELECTION_UPDATED":
+      return (d.changes as { requirement_id: string; selected: boolean }[])
+        .map((c) => `${c.selected ? "+" : "−"}${c.requirement_id}`).join(" ");
+    case "DOC_FILE_DELETED":
+      return `${d.filename} (${d.reason})`;
     default:
       return d.version ? `v${d.version}` : "";
   }

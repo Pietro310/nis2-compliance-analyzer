@@ -85,6 +85,21 @@ class AuditEventType(StrEnum):
     REQ_ELEMENTS_PROPOSAL_FAILED = "REQ_ELEMENTS_PROPOSAL_FAILED"
     REQ_UPDATED = "REQ_UPDATED"
     REQ_VALIDATED = "REQ_VALIDATED"
+    DOC_UPLOADED = "DOC_UPLOADED"
+    DOC_UPLOAD_REJECTED = "DOC_UPLOAD_REJECTED"
+    DOC_PARSED = "DOC_PARSED"
+    DOC_PARSE_FAILED = "DOC_PARSE_FAILED"
+    DOC_CLASSIFIED = "DOC_CLASSIFIED"
+    DOC_CLASSIFICATION_FAILED = "DOC_CLASSIFICATION_FAILED"
+    DOC_FILE_DELETED = "DOC_FILE_DELETED"
+    ANALYSIS_CREATED = "ANALYSIS_CREATED"
+    ANALYSIS_STARTED = "ANALYSIS_STARTED"
+    ANALYSIS_CANDIDATES_DISCOVERED = "ANALYSIS_CANDIDATES_DISCOVERED"
+    ANALYSIS_PREPARED = "ANALYSIS_PREPARED"
+    ANALYSIS_FAILED = "ANALYSIS_FAILED"
+    ANALYSIS_CANCELLED = "ANALYSIS_CANCELLED"
+    ANALYSIS_SELECTION_UPDATED = "ANALYSIS_SELECTION_UPDATED"
+    ANALYSIS_DELETED = "ANALYSIS_DELETED"
 
 
 class VectorIndexStatus(StrEnum):
@@ -92,3 +107,52 @@ class VectorIndexStatus(StrEnum):
     ACTIVE = "ACTIVE"
     RETIRED = "RETIRED"
     FAILED = "FAILED"
+
+
+class AnalysisStatus(StrEnum):
+    """Lifecycle of an analysis job (spec §37).
+
+    Phase 7 runs QUEUED -> PARSING -> DISCOVERING -> PREPARED: the documents are parsed,
+    structured, classified and the pertinent requirements are proposed. PREPARED waits for
+    the user to confirm the requirement selection; requirement-by-requirement analysis
+    (RETRIEVING -> ANALYZING -> BUILDING_REPORT -> COMPLETED) starts from there (Phase 8+).
+    """
+
+    QUEUED = "QUEUED"
+    PARSING = "PARSING"
+    DISCOVERING = "DISCOVERING"  # structure, classification, topics, candidate requirements
+    PREPARED = "PREPARED"
+    RETRIEVING = "RETRIEVING"
+    ANALYZING = "ANALYZING"
+    BUILDING_REPORT = "BUILDING_REPORT"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+    @property
+    def is_active(self) -> bool:
+        return self in (AnalysisStatus.QUEUED, AnalysisStatus.PARSING, AnalysisStatus.DISCOVERING,
+                        AnalysisStatus.RETRIEVING, AnalysisStatus.ANALYZING, AnalysisStatus.BUILDING_REPORT)
+
+
+class DocumentStatus(StrEnum):
+    """Processing state of an uploaded company document."""
+
+    UPLOADED = "UPLOADED"
+    PARSING = "PARSING"
+    PARSED = "PARSED"
+    OCR_REQUIRED = "OCR_REQUIRED"
+    FAILED = "FAILED"
+
+
+class CompanyDocumentType(StrEnum):
+    """Kinds of company documents (declared by the user or proposed by the classifier)."""
+
+    POLICY = "politica"
+    PROCEDURE = "procedura"
+    PLAN = "piano"
+    REGISTER = "registro"
+    WORK_INSTRUCTION = "istruzione_operativa"
+    REPORT = "report_verbale"
+    CONTRACT = "contratto_accordo"
+    OTHER = "altro"

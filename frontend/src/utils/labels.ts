@@ -1,3 +1,4 @@
+import type { CompanyDocumentType } from "../types/analysis";
 import type { AuthorityLevel, EntityType, KnowledgeStatus, SourceType } from "../types/knowledge";
 
 export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
@@ -46,3 +47,21 @@ export function entityLabel(types: EntityType[]): string {
   if (types.length === 0 || types.length === 2) return "Tutti i soggetti";
   return types.map((t) => ENTITY_LABELS[t]).join(", ");
 }
+
+export const DOCUMENT_TYPE_LABELS: Record<CompanyDocumentType, string> = {
+  politica: "Politica",
+  procedura: "Procedura",
+  piano: "Piano",
+  registro: "Registro / inventario",
+  istruzione_operativa: "Istruzione operativa",
+  report_verbale: "Report / verbale",
+  contratto_accordo: "Contratto / accordo",
+  altro: "Altro",
+};
+
+export const STAGE_LABELS: Record<string, string> = {
+  parsing: "Estrazione testo e struttura",
+  chunking: "Suddivisione in evidenze",
+  classification: "Classificazione e temi (LLM)",
+  candidates: "Requisiti pertinenti",
+};

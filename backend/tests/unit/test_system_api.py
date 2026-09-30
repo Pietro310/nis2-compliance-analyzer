@@ -115,3 +115,12 @@ def test_unhandled_exception_hides_traceback():
     assert body["error"]["code"] == "INTERNAL_ERROR"
     assert "secret internal detail" not in r.text
     assert body["error"]["request_id"] != "-"
+
+
+def test_validator_errors_are_reported_as_422_not_500(client):
+    # A field_validator raising ValueError puts the exception object in the error context.
+    r = client.post("/api/analyses", json={"entity_type": "importante", "documents": [
+        {"document_id": "x"}, {"document_id": "x"}]})
+    assert r.status_code == 422
+    body = r.json()["error"]
+    assert body["code"] == "VALIDATION_ERROR" and "più volte" in body["details"][0]["msg"]

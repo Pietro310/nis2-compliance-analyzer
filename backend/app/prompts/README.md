@@ -2,7 +2,7 @@
 
 Prompt templates live here as versioned Markdown files, never hardcoded in Python services.
 
-Planned (introduced in the phases that use them):
+Prompts (introduced in the phases that use them):
 
 | File | Phase |
 |---|---|

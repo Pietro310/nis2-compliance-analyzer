@@ -34,6 +34,17 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   RUNNING: { label: "In esecuzione", tone: "info" },
   COMPLETED: { label: "Completato", tone: "success" },
   CANCELLED: { label: "Annullato", tone: "neutral" },
+  // analyses
+  DISCOVERING: { label: "Pre-analisi", tone: "info" },
+  PREPARED: { label: "Pronta per l'analisi", tone: "warning" },
+  RETRIEVING: { label: "Retrieval", tone: "info" },
+  ANALYZING: { label: "Analisi LLM", tone: "info" },
+  BUILDING_REPORT: { label: "Report", tone: "info" },
+  // classification
+  cls_done: { label: "Classificato", tone: "success" },
+  cls_failed: { label: "Non classificato", tone: "danger" },
+  cls_pending: { label: "In attesa", tone: "neutral" },
+  cls_skipped: { label: "Non analizzabile", tone: "warning" },
   // authority
   authoritative: { label: "Vincolante", tone: "info" },
   official: { label: "Ufficiale", tone: "neutral" },
