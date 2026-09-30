@@ -165,7 +165,7 @@ td.actions { flex-direction: column; }
 .field--wide { grid-column: 1 / -1; }
 .field__label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .field__hint { font-size: 0.75rem; color: var(--muted); }
-.field input, .field select, .field textarea {
+.field input, .field select, .field textarea, .table select {
   font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--surface); color: var(--text);
 }
