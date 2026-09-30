@@ -16,6 +16,9 @@ def test_structure_hierarchy_and_breadcrumb(registry, regulatory_pdf):
     paths = [s.path for s in c.sections]
     assert ["ALLEGATO X"] in paths
     assert ["ALLEGATO X", "1 GOVERNO (GOVERN)", "1.1 Contesto organizzativo (GV.OC)", "1.1.1 GV.OC-04"] in paths
+    # A long category name: split at the colon even beyond 60 characters.
+    assert any(p[-1] == "1.3 Gestione del rischio di cybersecurity della catena di approvvigionamento (GV.SC)"
+               for p in paths)
     # Heading "ID.RA-01. <descrizione>" (period instead of colon) is split too.
     assert any(p[-1] == "1.2.1 ID.RA-01" for p in paths)
 

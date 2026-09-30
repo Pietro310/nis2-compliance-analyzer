@@ -4,12 +4,16 @@ Tables are introduced by the phase that needs them (each with its own migration)
 Phase 3: knowledge_documents, knowledge_versions, audit_events.
 Phase 4: vector_indexes, kb_chunks, embedding_cache.
 Phase 5: retrieval_traces (+ SQLite FTS5 table kb_chunks_fts, created by migration only).
+Phase 6: requirements, prompt_versions, background_jobs.
 """
 
 from app.models.audit import AuditEvent
 from app.models.index import EmbeddingCacheEntry, KnowledgeChunk, VectorIndex
 from app.models.knowledge import KnowledgeDocument, KnowledgeVersion
+from app.models.requirements import BackgroundJob, PromptVersion, Requirement
 from app.models.retrieval import RetrievalTrace
 
-__all__ = ["AuditEvent", "EmbeddingCacheEntry", "KnowledgeChunk", "KnowledgeDocument", "KnowledgeVersion",
-           "RetrievalTrace", "VectorIndex"]
+__all__ = [
+    "AuditEvent", "BackgroundJob", "EmbeddingCacheEntry", "KnowledgeChunk", "KnowledgeDocument",
+    "KnowledgeVersion", "PromptVersion", "Requirement", "RetrievalTrace", "VectorIndex",
+]

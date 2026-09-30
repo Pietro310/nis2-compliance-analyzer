@@ -170,3 +170,24 @@ query ─► identificativi ─► RetrievalFilters ─┬─► Qdrant (qdrant_
 
 Bacini di candidati (`RAG_SEMANTIC_TOP_K`, `RAG_KEYWORD_TOP_K` = 30) scelti misurando il set golden: ogni
 misura esiste in ~4 copie (Allegati PDF 1/2 + XLSX), con 12 candidati si coprivano pochi requisiti distinti.
+
+## Catalogo requisiti (Fase 6)
+
+Migrazioni `fc0262341392` (`requirements`, `prompt_versions`, `background_jobs`) e `a259af90892a`
+(`requirements.source_chunk_id`). Univocità `(requirement_id, variant)`.
+
+```
+XLSX ACN (dataset) ──► righe per punto/incidente ──┐
+Allegati PDF (vincolanti) ──► citazione punto/chunk ─┴─► CatalogBuilder (deterministico, idempotente) ─► requirements
+                                                             │
+Requisito ─► prompt requirement_extraction ─► run_structured (Pydantic, 1 repair, semaforo LLM)
+          ─► controllo di ancoraggio delle citazioni ─► elementi "da validare" ─► validazione umana
+```
+
+Infrastruttura LLM riusabile (Fasi 7–8): `services/llm/prompts.py` (prompt Markdown versionati, registrati
+per hash), `services/llm/structured.py` (output strutturato validato, un tentativo di correzione, semaforo
+`MAX_CONCURRENT_LLM_JOBS`), `services/job_store.py` (job persistenti con avanzamento e annullamento
+cooperativo; i job interrotti da un riavvio sono marcati FAILED all'avvio).
+
+Il parser PDF è passato a 1.0.2 (titoli di categoria lunghi "… (GV.SC): testo" separati correttamente):
+le fonti sono state rielaborate e l'indice ricostruito (510 chunk).

@@ -10,6 +10,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { label: "Dashboard", to: "/" },
   { label: "Knowledge Base", to: "/kb" },
+  { label: "Catalogo requisiti", to: "/requirements" },
   { label: "Nuova analisi", phase: 7 },
   { label: "Analisi in corso", phase: 7 },
   { label: "Storico analisi", phase: 10 },

@@ -29,6 +29,7 @@ from app.services.parsers.registry import ParserRegistry
 from app.services.rag.indexer import KnowledgeIndexer
 from app.services.rag.retrieval import RetrievalEngine
 from app.services.rag.vector_store import QdrantVectorStore, VectorStore
+from app.services.requirements.service import RequirementsService
 from app.services.system.status import SystemStatusService
 
 
@@ -139,3 +140,20 @@ def get_retrieval_engine(
     vector_store: Annotated[VectorStore, Depends(get_vector_store)],
 ) -> RetrievalEngine:
     return RetrievalEngine(session, settings, embedder, vector_store)
+
+
+@lru_cache
+def get_llm_runner() -> JobRunner:
+    # Heavy LLM work: one worker; inferences are additionally serialised by MAX_CONCURRENT_LLM_JOBS.
+    return ThreadJobRunner(max_workers=1)
+
+
+def get_requirements_service(
+    session: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[FileStorage, Depends(get_file_storage)],
+    llm: Annotated[LLMProvider, Depends(get_llm_provider)],
+    llm_runner: Annotated[JobRunner, Depends(get_llm_runner)],
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> RequirementsService:
+    return RequirementsService(session, settings, storage, llm, llm_runner, factory)

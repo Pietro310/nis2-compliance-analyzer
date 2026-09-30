@@ -168,7 +168,9 @@ def _garbled_ratio(text: str) -> float:
 
 class PdfParser(DocumentParser):
     name = "pdf-pymupdf"
-    version = "1.0.1"  # 1.0.1: bare "Appendice"/"Allegato" titles recognised as structural headings
+    # 1.0.1: bare "Appendice"/"Allegato" titles recognised as structural headings
+    # 1.0.2: "<long category name> (XX.YY): <text>" split at the colon wherever it falls
+    version = "1.0.2"
     format = SourceFormat.PDF
     extensions = (".pdf",)
 
@@ -569,7 +571,7 @@ class PdfParser(DocumentParser):
         colon = title.find(": ")
         if m:  # "GV.OC-04: <descrizione>" or "ID.RA-01. <descrizione>" (both occur in ACN texts)
             title, body_text = m.group("id"), m.group("body")
-        elif 0 < colon <= 60 and (len(title) > 80 or _CATEGORY_TAIL.search(title[:colon])):
+        elif 0 < colon and (_CATEGORY_TAIL.search(title[:colon]) or (colon <= 60 and len(title) > 80)):
             # "Contesto organizzativo (GV.OC): <testo>" 
             title, body_text = title[:colon], title[colon + 2 :]
         builder.heading(title, heading_level, number=number, attrs=attrs, **loc)

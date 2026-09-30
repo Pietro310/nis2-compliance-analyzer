@@ -42,3 +42,25 @@ class FakeEmbedder(EmbeddingProvider):
 
     def dimension(self) -> int:
         return self._dim
+
+
+class FakeLLM:
+    """Scripted LLM: returns the queued answers in order (strings or callables of the messages)."""
+
+    model_name = "fake-llm:1"
+
+    def __init__(self, answers=None):
+        self.answers = list(answers or [])
+        self.calls: list[list] = []
+
+    def is_available(self) -> bool:
+        return True
+
+    def complete(self, messages, *, json_schema=None, temperature=None):
+        from app.services.llm.base import LLMResult
+
+        self.calls.append(messages)
+        answer = self.answers.pop(0) if self.answers else "{}"
+        content = answer(messages) if callable(answer) else answer
+        return LLMResult(content=content, model=self.model_name, duration_ms=1.0, prompt_tokens=10,
+                         completion_tokens=5)

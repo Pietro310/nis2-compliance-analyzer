@@ -95,3 +95,51 @@ def upload(client, content: bytes, filename="allegato.pdf", mime=PDF_MIME, metad
         files={"file": (filename, io.BytesIO(content), mime)},
         data={"metadata": metadata or meta()},
     )
+
+
+# ----------------------------------------------------------------- ACN-like sources for the catalog
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MEASURE_HEADER = ["Funzione", "Categoria", "Codice", "Descrizione", "Punto", "Requisito", "Ambiti politiche"]
+
+
+def make_dataset_xlsx(points: list[tuple[str, int, str]], incidents: list[tuple[str, str]]) -> bytes:
+    """ACN 'Modalità e specifiche' layout: title row, header row 2, one row per point."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Misure di sicurezza"
+    ws["B1"] = "Misure di sicurezza di base"
+    ws.append(MEASURE_HEADER)
+    for code, point, text in points:
+        family = code.split("-")[0]
+        ws.append([family.split(".")[0], family, code, f"Descrizione della misura {code}.", point, text,
+                   "b) Ruoli e responsabilità"])
+    inc = wb.create_sheet("Incidenti significativi")
+    inc["B1"] = "Incidenti significativi di base"
+    inc.append(["Codice", "Descrizione"])
+    for code, text in incidents:
+        inc.append([code, text])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def make_annex_pdf(points: list[tuple[str, int, str]]) -> bytes:
+    """ACN annex layout: function > category (code) > measure heading > numbered points."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    y = 60
+    page.insert_text((56, y), "1. GOVERNO (GOVERN)", fontname="hebo", fontsize=12)
+    y += 25
+    page.insert_text((56, y), "1.1. Ruoli, responsabilità e correlati poteri (GV.RR): Sono stabiliti i ruoli.",
+                     fontsize=11)
+    current = None
+    for i, (code, point, text) in enumerate(points):
+        if code != current:
+            y += 25
+            page.insert_text((56, y), f"1.1.{i + 1}. {code}: Descrizione della misura {code}.", fontsize=11)
+            current = code
+        y += 20
+        page.insert_text((90, y), f"{point}. {text}", fontsize=11)
+    return doc.tobytes()

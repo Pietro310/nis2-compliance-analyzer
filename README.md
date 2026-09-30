@@ -18,7 +18,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 3 | Knowledge Base + schema DB metadata | ✅ completata |
 | 4 | Chunking + embedding + ingestione Qdrant | ✅ completata |
 | 5 | Retrieval ibrido + debug retrieval | ✅ completata |
-| 6 | Catalogo requisiti | da fare |
+| 6 | Catalogo requisiti | ✅ completata |
 | 7 | Analisi documento aziendale | da fare |
 | 8 | Analisi LLM strutturata | da fare |
 | 9 | Requirements Engine | da fare |
@@ -140,7 +140,8 @@ make lint               # ruff + typecheck TypeScript
 │   │   │   ├── parsers/      # DocumentParser + PDF/DOCX/XLSX/TXT/MD, detection, OCR interface
 │   │   │   ├── knowledge/    # Knowledge Base: servizio, pipeline di elaborazione, storage file
 │   │   │   ├── system/       # health/readiness
-│   │   │   └── requirements/ analysis/ reports/   # fasi successive
+│   │   │   ├── requirements/ # catalogo requisiti: import, proposta elementi, validazione
+│   │   │   └── analysis/ reports/   # fasi successive
 │   │   ├── repositories/     # accesso dati
 │   │   ├── prompts/          # prompt versionati in Markdown
 │   │   └── main.py
@@ -338,6 +339,36 @@ sotto le soglie. Il set di casi è piccolo: va ampliato (Fase 11) prima di ulter
 **Debug RAG** (§53): con `DEBUG_RAG=true` compaiono la voce di menu "Debug RAG" (query, filtri, risultati di
 ogni canale con punteggi, fusione, esclusioni, contesto esatto per l'LLM, tracce salvate) e le API
 `/api/rag/search`, `/api/rag/traces`. Con `DEBUG_RAG=false` (default) sono disattivate (404).
+
+## Catalogo requisiti (Fase 6)
+
+Pagina **Catalogo requisiti** (API `/api/requirements`). Un requisito = **un punto di una misura ACN**
+(es. `GV.RR-02.4`) o un tipo di incidente significativo (`IS-2`): la granularità a cui un obbligo si verifica
+in un documento aziendale. Attualmente: 121 requisiti (116 punti + 5 incidenti), 120 applicabili agli
+essenziali, 90 agli importanti.
+
+**Import deterministico** ("Aggiorna dal Knowledge Base", nessun LLM):
+- testo, misura, categoria, funzione, ambiti delle politiche dagli XLSX ACN (`document_type =
+  security_measures_dataset`);
+- applicabilità dagli elenchi per soggetti importanti/essenziali; se il testo differisce tra i due, una
+  **variante** per tipo di soggetto (oggi solo IS-2), mai fuse;
+- citazione nell'**Allegato vincolante** (PDF): documento, versione, pagina, sezione del punto e chunk
+  indicizzato (base per le citazioni cliccabili);
+- re-import idempotente: testo cambiato → elementi `da rivalidare` (mai cancellati); requisito sparito →
+  disattivato con storico; la pagina segnala le fonti aggiornate dopo l'ultimo import.
+
+**Elementi obbligatori ed evidenze attese** (§17): proposti dall'AI (`qwen3.5:9b`, prompt versionato
+`backend/app/prompts/requirement_extraction.md`), **mai considerati veri finché una persona non li valida**:
+- ogni elemento proposto deve citare alla lettera il testo del requisito; se la citazione non si trova
+  (apostrofi/maiuscole/spazi normalizzati, `...` ammessi) l'elemento è **scartato** e registrato;
+- ogni elemento mostra l'origine (AI / persona) e se la citazione è verificata;
+- stati: senza elementi → da validare → validato; una modifica dopo la validazione richiede una nuova
+  validazione; una proposta AI non sovrascrive mai elementi validati senza conferma esplicita;
+- la severità non viene mai dedotta: la imposta solo una persona.
+
+La proposta impiega ~20–90 s per requisito (un'inferenza alla volta): gira come job in background con
+avanzamento e annullamento (`/api/jobs`). Output LLM validato con Pydantic, un solo tentativo di correzione
+controllato; ogni prompt usato è registrato in `prompt_versions` (id, versione, SHA-256).
 
 ## Troubleshooting
 

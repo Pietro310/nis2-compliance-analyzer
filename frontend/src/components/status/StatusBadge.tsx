@@ -24,6 +24,16 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: "Errore", tone: "danger" },
   OCR_REQUIRED: { label: "OCR necessario", tone: "warning" },
   DISABLED: { label: "Disattivato", tone: "neutral" },
+  // requirement elements
+  el_none: { label: "Senza elementi", tone: "neutral" },
+  el_draft: { label: "Da validare", tone: "warning" },
+  el_validated: { label: "Validato", tone: "success" },
+  el_needs_revalidation: { label: "Da rivalidare", tone: "danger" },
+  // jobs
+  QUEUED: { label: "In coda", tone: "info" },
+  RUNNING: { label: "In esecuzione", tone: "info" },
+  COMPLETED: { label: "Completato", tone: "success" },
+  CANCELLED: { label: "Annullato", tone: "neutral" },
   // authority
   authoritative: { label: "Vincolante", tone: "info" },
   official: { label: "Ufficiale", tone: "neutral" },

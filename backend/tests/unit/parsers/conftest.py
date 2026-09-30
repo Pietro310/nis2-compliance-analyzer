@@ -35,6 +35,8 @@ def regulatory_pdf(tmp_path: Path) -> Path:
             _pdf_text(page, 760, "1 Nota di prova a pie' di pagina.", size=8)
         else:
             _pdf_text(page, 90, "1.2. Politica (GV.PO): La politica di cybersecurity e' stabilita e applicata.")
+            _pdf_text(page, 105, "1.3. Gestione del rischio di cybersecurity della catena di approvvigionamento "
+                      "(GV.SC): I processi sono gestiti.", size=8)
             _pdf_text(page, 120, "1.2.1. ID.RA-01. Le vulnerabilita' negli asset sono identificate e registrate.")
             _pdf_text(page, 145, "1. Le politiche sono riesaminate almeno con cadenza annuale.", x=90)
             _pdf_text(page, 165, "a) gestione del rischio;", x=108)

@@ -230,3 +230,23 @@ p.notice { margin: 0 0 12px; }
 .trace-list { list-style: none; padding: 0; margin: 0; }
 .trace-list li { padding: 4px 0; border-bottom: 1px solid var(--border); }
 .linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+
+/* ---- Phase 6: requirements ---- */
+.nowrap { white-space: nowrap; }
+.job { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.job__row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.progress { height: 6px; background: var(--neutral-bg); border-radius: 3px; overflow: hidden; }
+.progress__bar { height: 100%; background: var(--accent); transition: width 0.4s; }
+.requirement-text { font-size: 1.02rem; line-height: 1.5; border-left: 3px solid var(--accent); padding-left: 12px; }
+.elements-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.elements h3 { font-size: 0.9rem; margin: 8px 0; }
+.elements ul { list-style: none; padding: 0; margin: 0 0 8px; }
+.element { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 8px; }
+.element__meta { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+.element__form { display: grid; gap: 6px; }
+.element__form input { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); }
+.quote { font-size: 0.85rem; color: var(--muted); font-style: italic; margin-top: 4px; }
+.tag--ai { background: var(--info-bg); color: var(--info-fg); }
+.tag--human { background: var(--success-bg); color: var(--success-fg); }
+@media (max-width: 900px) { .elements-grid { grid-template-columns: 1fr; } }

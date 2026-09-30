@@ -46,8 +46,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             dependencies.build_kb_service(session).resume_pending()
     except Exception:  # noqa: BLE001 - e.g. migrations not applied yet; reported by /system/status
         logger.warning("Could not resume pending Knowledge Base jobs", exc_info=True)
+    try:
+        from app.services.job_store import JobStore
+
+        interrupted = JobStore(get_session_factory()).fail_interrupted()
+        if interrupted:
+            logger.warning("%d background jobs interrupted by the restart marked FAILED", interrupted)
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not check interrupted jobs", exc_info=True)
     yield
-    for runner in (dependencies.get_job_runner, dependencies.get_index_runner):
+    for runner in (dependencies.get_job_runner, dependencies.get_index_runner, dependencies.get_llm_runner):
         if runner.cache_info().currsize:
             runner().shutdown()
     # Close long-lived HTTP clients if they were created.
