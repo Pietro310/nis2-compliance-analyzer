@@ -14,6 +14,7 @@ from app.schemas.analysis import (
     AnalysisRequirementOut,
     AnalysisSummary,
     DocumentOut,
+    FindingOut,
     SelectionUpdate,
 )
 from app.schemas.knowledge import AuditEventOut
@@ -77,6 +78,18 @@ def analysis_requirements(service: Service, analysis_id: str,
 def update_selection(service: Service, analysis_id: str, body: SelectionUpdate) -> list[AnalysisRequirementOut]:
     """Confirm / change which requirements will be analysed (human control over discovery)."""
     return service.update_selection(analysis_id, body)
+
+
+@router.post("/{analysis_id}/run", response_model=AnalysisDetail, status_code=202)
+def run_requirements(service: Service, analysis_id: str) -> AnalysisDetail:
+    """Start the requirement-by-requirement analysis of the selected requirements (queued job)."""
+    return service.run_requirements(analysis_id)
+
+
+@router.get("/{analysis_id}/findings", response_model=list[FindingOut])
+def findings(service: Service, analysis_id: str) -> list[FindingOut]:
+    """Structured assessment of each analysed requirement, with company and regulatory evidence."""
+    return service.findings(analysis_id)
 
 
 @router.get("/{analysis_id}/events", response_model=list[AuditEventOut])

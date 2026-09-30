@@ -20,7 +20,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 5 | Retrieval ibrido + debug retrieval | ✅ completata |
 | 6 | Catalogo requisiti | ✅ completata |
 | 7 | Analisi documento aziendale (upload, parsing, struttura, classificazione, requisiti pertinenti) | ✅ completata |
-| 8 | Analisi LLM strutturata | da fare |
+| 8 | Analisi LLM strutturata requisito per requisito | ✅ completata |
 | 9 | Requirements Engine | da fare |
 | 10 | Report + frontend risultati | da fare |
 | 11 | Test (RAG evaluation) | da fare |
@@ -399,8 +399,7 @@ QUEUED → PARSING → DISCOVERING → PREPARED            (FAILED / CANCELLED i
   citazione. Soglie calibrate su documenti di prova (politica accessi → 24 candidati, procedura incidenti → 14,
   regolamento mensa → 0); vanno ricalibrate se cambia il modello di embedding.
 - **PREPARED**: l'utente conferma/modifica la selezione (`PATCH /api/analyses/{id}/requirements`, registrata come scelta
-  manuale). L'analisi requisito per requisito (RETRIEVING → ANALYZING → BUILDING_REPORT → COMPLETED) arriva con la Fase 8:
-  finché non c'è, la pagina lo dichiara esplicitamente e non produce valutazioni.
+  manuale) e avvia l'analisi requisito per requisito (Fase 8).
 - **Tracciabilità**: per ogni analisi modello LLM, embedding, impronta KB, versione catalogo, prompt (id, versione,
   SHA-256), parametri, tempi per passo; eventi di audit per upload, parsing, classificazione, selezione, eliminazione.
 - **Ciclo di vita**: annulla (cooperativo), rilancia (se fallita/annullata), elimina (file, contenuto estratto, evidenze,
@@ -410,6 +409,39 @@ QUEUED → PARSING → DISCOVERING → PREPARED            (FAILED / CANCELLED i
 
 Tempi indicativi sul Mac mini: parsing < 0,1 s, evidenze + embedding ~1 s, classificazione 6–25 s per documento,
 requisiti pertinenti ~6 s alla prima analisi (embedding dei requisiti, poi in cache) e pochi ms dopo.
+
+## Analisi requisito per requisito (Fase 8)
+
+Dalla pagina dell'analisi (stato PREPARED) il pulsante **Avvia l'analisi dei requisiti** (`POST /api/analyses/{id}/run`)
+accoda un job che, per ogni requisito selezionato:
+
+```
+QUEUED → RETRIEVING (fonti KB + evidenze) → ANALYZING (Qwen) → … → ANALYZED
+```
+
+1. **Fonti normative**: retrieval ibrido sulla KB (Fase 5) con il testo del punto e il codice della misura, filtrato per
+   profilo di applicabilità; trace salvata e collegata all'analisi (`/debug/rag`).
+2. **Evidenze aziendali**: i passaggi dei documenti più simili al requisito (`ANALYSIS_EVIDENCE_TOP_K`, budget
+   `ANALYSIS_EVIDENCE_MAX_TOKENS`).
+3. **Valutazione** con il prompt `requirement_analysis` (v1.1.0): stato CONFORME / PARZIALE / MANCANTE / NON_APPLICABILE /
+   NON_DETERMINABILE, elementi FOUND / PARTIAL / MISSING (quelli del catalogo se presenti), citazioni, motivazione,
+   azioni correttive, testo suggerito con segnaposto `[… DA DEFINIRE]`, confidenza operativa. Output validato con Pydantic
+   (un solo tentativo di correzione, poi il requisito è registrato come non riuscito e l'analisi prosegue).
+4. **Controlli deterministici sull'output**: ogni citazione deve comparire alla lettera nella fonte indicata (altrimenti
+   è scartata e segnalata); le posizioni (pagina, sezione, paragrafo) le mette il sistema dal chunk, mai il modello;
+   riferimenti inesistenti scartati; elementi "presenti" senza evidenza segnalati; numeri/date nel testo suggerito non
+   presenti nei documenti segnalati come possibili dati inventati; incoerenze stato/elementi segnalate.
+5. **Revisione umana** richiesta (`needs_human_review`) se: segnalata dal modello, confidenza < 0,6, evidenze deboli
+   (< `ANALYSIS_EVIDENCE_MIN_SCORE`), misura non tra le fonti recuperate, elementi del catalogo non validati, estrazione
+   parziale, oppure uno qualsiasi dei controlli al punto 4.
+
+Risultati in `GET /api/analyses/{id}/findings` (tabelle `findings`, `evidences`) e nella pagina dell'analisi: filtro per
+esito, dettaglio con requisito/fonte normativa a sinistra ed evidenze aziendali a destra, elementi, azioni, testo
+suggerito. Lo stato mostrato è quello proposto dal modello: la verifica deterministica (Requirements Engine) è la Fase 9,
+il report la Fase 10. La selezione si può modificare e l'analisi ripetere (i risultati vengono sostituiti).
+
+Tempi sul Mac mini: ~50–60 s per requisito con qwen3.5:9b (≈3.400 token di input, ≈600 di output).
+Test di qualità con il modello reale (risposta, non retrieval): `pytest -m integration tests/integration/test_live_assessment.py`.
 
 ## Troubleshooting
 

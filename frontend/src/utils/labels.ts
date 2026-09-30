@@ -64,4 +64,6 @@ export const STAGE_LABELS: Record<string, string> = {
   chunking: "Suddivisione in evidenze",
   classification: "Classificazione e temi (LLM)",
   candidates: "Requisiti pertinenti",
+  retrieval: "Recupero fonti ed evidenze",
+  llm: "Valutazione del requisito (LLM)",
 };

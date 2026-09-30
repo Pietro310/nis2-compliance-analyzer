@@ -112,6 +112,13 @@ class Settings(BaseSettings):
     # 0.50–0.60, the unrelated document ≤ 0.32. Recalibrate if the embedding model changes.
     analysis_candidate_min_score: float = 0.62
     analysis_candidate_domain_min_score: float = 0.55
+    # Requirement-by-requirement analysis (Phase 8). Budgets fit qwen3.5:9b with LLM_NUM_CTX=8192:
+    # instructions ~900 + requirement ~300 + regulatory sources (RAG_CONTEXT_MAX_TOKENS 2500)
+    # + company evidence + structured answer ~900.
+    analysis_evidence_top_k: int = 5
+    analysis_evidence_max_tokens: int = 1800
+    # Below this similarity the best company passage is weak evidence: the finding needs human review.
+    analysis_evidence_min_score: float = 0.55
     # Keep the original uploaded files after the analysis (extracted content and
     # evidence are always kept until the analysis is deleted). Spec §43.
     retain_uploaded_documents: bool = True

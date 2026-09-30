@@ -123,6 +123,9 @@ class AnalysisDetail(AnalysisSummary):
     parameters: dict[str, Any]
     step_durations_ms: dict[str, Any]
     started_at: datetime | None
+    analysis_requested_at: datetime | None
+    analyzed_at: datetime | None
+    can_run_requirements: bool
     documents: list[AnalysisDocumentOut]
 
 
@@ -148,3 +151,53 @@ class AnalysisReadiness(BaseModel):
     max_upload_size_mb: int
     max_documents: int
     issues: list[str]
+
+
+class EvidenceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: str  # company | regulatory
+    ref: str
+    document_id: str
+    document_title: str
+    document_version: str | None
+    version_id: str | None
+    chunk_id: str
+    citation: str
+    quote: str
+    grounded: bool
+    score: float | None
+
+
+class FindingOut(BaseModel):
+    id: str
+    position: int
+    requirement_pk: str
+    requirement_id: str
+    variant: str
+    title: str
+    requirement_text: str
+    elements_source: str
+    outcome: str
+    status: str
+    llm_status: str | None
+    confidence: float | None
+    summary: str | None
+    reason: str | None
+    elements: list[dict[str, Any]]
+    covered_elements: list[str]
+    missing_elements: list[str]
+    corrective_actions: list[str]
+    suggested_text: str | None
+    needs_human_review: bool
+    review_reasons: list[str]
+    validation_issues: list[dict[str, Any]]
+    retrieval_trace_id: int | None
+    retrieval: dict[str, Any]
+    prompt: dict[str, Any]
+    llm: dict[str, Any]
+    error_code: str | None
+    error_message: str | None
+    company_evidence: list[EvidenceOut]
+    regulatory_evidence: list[EvidenceOut]
+    created_at: datetime

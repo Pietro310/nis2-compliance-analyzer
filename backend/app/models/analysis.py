@@ -124,6 +124,9 @@ class Analysis(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     prepared_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Set when the user starts the requirement-by-requirement analysis (Phase 8).
+    analysis_requested_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    analyzed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -132,6 +135,9 @@ class Analysis(Base):
     )
     requirements: Mapped[list[AnalysisRequirement]] = relationship(
         back_populates="analysis", cascade="all, delete-orphan", order_by="AnalysisRequirement.rank"
+    )
+    findings: Mapped[list[Finding]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="Finding.position"
     )
 
 
@@ -180,3 +186,82 @@ class AnalysisRequirement(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     analysis: Mapped[Analysis] = relationship(back_populates="requirements")
+
+
+class Finding(Base):
+    """Structured assessment of one requirement (spec §21, §27).
+
+    `llm_status` is what the model answered; `status` is the assessment shown to the user
+    (Phase 8: equal to `llm_status`; the Requirements Engine of Phase 9 verifies it).
+    A requirement whose analysis failed is stored with outcome "failed", status
+    NON_DETERMINABILE and the error: it is never silently skipped.
+    """
+
+    __tablename__ = "findings"
+    __table_args__ = (UniqueConstraint("analysis_id", "analysis_requirement_id", name="uq_finding_requirement"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
+    analysis_requirement_id: Mapped[int] = mapped_column(Integer)
+    position: Mapped[int] = mapped_column(Integer)
+    requirement_pk: Mapped[str] = mapped_column(String(36))
+    requirement_id: Mapped[str] = mapped_column(String(40), index=True)
+    variant: Mapped[str] = mapped_column(String(20), default="")
+    title: Mapped[str] = mapped_column(String(200))
+    requirement_text: Mapped[str] = mapped_column(Text)  # the text actually assessed
+    requirement_text_sha256: Mapped[str] = mapped_column(String(64))
+    elements_source: Mapped[str] = mapped_column(String(20))  # validated | draft | none (derived by the model)
+
+    outcome: Mapped[str] = mapped_column(String(10), default="ok")  # ok | failed
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    llm_status: Mapped[str | None] = mapped_column(String(20))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    summary: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    # [{name, status FOUND|PARTIAL|MISSING, evidence_refs, note, catalog_element_id, grounded}]
+    elements: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    corrective_actions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    suggested_text: Mapped[str | None] = mapped_column(Text)
+    needs_human_review: Mapped[bool] = mapped_column(Boolean, default=True)
+    review_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Output checks: dropped citations, unknown references, possible invented data …
+    validation_issues: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    retrieval_trace_id: Mapped[int | None] = mapped_column(Integer)
+    retrieval: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # scores / sources summary
+    prompt: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    llm: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    analysis: Mapped[Analysis] = relationship(back_populates="findings")
+    evidences: Mapped[list[Evidence]] = relationship(
+        back_populates="finding", cascade="all, delete-orphan", order_by="Evidence.position"
+    )
+
+
+class Evidence(Base):
+    """A cited passage (spec §23): company evidence (document chunk) or regulatory evidence (KB chunk).
+
+    `quote` is what the model cited (checked verbatim against `source_text`); `citation` is the
+    locator computed by the application from the chunk, never written by the model.
+    """
+
+    __tablename__ = "evidences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    finding_id: Mapped[str] = mapped_column(ForeignKey("findings.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(12))  # company | regulatory
+    ref: Mapped[str] = mapped_column(String(8))  # E1 / S1 as shown to the model
+    document_id: Mapped[str] = mapped_column(String(64))  # company document id | KB document_id
+    document_title: Mapped[str] = mapped_column(String(300))
+    document_version: Mapped[str | None] = mapped_column(String(40))
+    version_id: Mapped[str | None] = mapped_column(String(36))
+    chunk_id: Mapped[str] = mapped_column(String(36))
+    citation: Mapped[str] = mapped_column(String(300))
+    quote: Mapped[str] = mapped_column(Text)
+    grounded: Mapped[bool] = mapped_column(Boolean)
+    score: Mapped[float | None] = mapped_column(Float)
+
+    finding: Mapped[Finding] = relationship(back_populates="evidences")

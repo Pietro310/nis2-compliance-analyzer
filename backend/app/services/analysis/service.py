@@ -28,6 +28,8 @@ from app.schemas.analysis import (
     AnalysisRequirementOut,
     AnalysisSummary,
     DocumentOut,
+    EvidenceOut,
+    FindingOut,
     SelectionUpdate,
 )
 from app.services.analysis.documents import upload_document
@@ -148,6 +150,8 @@ class AnalysisService:
             cancel_requested=a.cancel_requested, llm_model=a.llm_model, embedding_model=a.embedding_model,
             kb_fingerprint=a.kb_fingerprint, catalog_info=a.catalog_info, prompts=a.prompts,
             parameters=a.parameters, step_durations_ms=a.step_durations_ms, started_at=a.started_at,
+            analysis_requested_at=a.analysis_requested_at, analyzed_at=a.analyzed_at,
+            can_run_requirements=self._selection_open(a) and any(r.selected for r in a.requirements),
             documents=[AnalysisDocumentOut(document=self._document_out(link.document), position=link.position,
                                            declared_type=link.declared_type, effective_type=link.effective_type,
                                            classification_status=link.classification_status,
@@ -174,8 +178,9 @@ class AnalysisService:
 
     def update_selection(self, analysis_id: str, body: SelectionUpdate) -> list[AnalysisRequirementOut]:
         a = self._require(analysis_id)
-        if a.status != AnalysisStatus.PREPARED.value:
-            raise InvalidStateError("La selezione dei requisiti è modificabile solo a pre-analisi completata.")
+        if not self._selection_open(a):
+            raise InvalidStateError("La selezione dei requisiti è modificabile solo a pre-analisi completata "
+                                    "e con l'analisi ferma.")
         by_id = {r.id: r for r in a.requirements}
         changed: list[dict[str, object]] = []
         for c in body.changes:
@@ -192,6 +197,47 @@ class AnalysisService:
                          entity_id=a.id, details={"changes": changed})
         self.session.commit()
         return self.requirements(analysis_id)
+
+    def run_requirements(self, analysis_id: str) -> AnalysisDetail:
+        """Start (or repeat) the requirement-by-requirement analysis on the selected requirements."""
+        a = self._require(analysis_id)
+        if not self._selection_open(a):
+            raise InvalidStateError("L'analisi dei requisiti si avvia a pre-analisi completata e con l'analisi ferma.")
+        selected = sum(1 for r in a.requirements if r.selected)
+        if selected == 0:
+            raise InvalidStateError("Selezionare almeno un requisito da analizzare.")
+        a.analysis_requested_at = utcnow()
+        a.status = AnalysisStatus.QUEUED.value
+        a.stage = None
+        a.cancel_requested = False
+        a.error_code = a.error_message = None
+        a.progress_message = f"In coda: analisi di {selected} requisiti."
+        a.summary = {k: v for k, v in a.summary.items() if k not in ("progress", "findings", "analyzed", "failed",
+                                                                      "needs_review")}
+        self.session.commit()
+        self._submit(a.id)
+        return self.get(analysis_id)
+
+    def findings(self, analysis_id: str) -> list[FindingOut]:
+        a = self._require(analysis_id)
+        out = []
+        for f in a.findings:
+            ev = [EvidenceOut.model_validate(e) for e in f.evidences]
+            out.append(FindingOut(
+                id=f.id, position=f.position, requirement_pk=f.requirement_pk, requirement_id=f.requirement_id,
+                variant=f.variant, title=f.title, requirement_text=f.requirement_text,
+                elements_source=f.elements_source, outcome=f.outcome, status=f.status, llm_status=f.llm_status,
+                confidence=f.confidence, summary=f.summary, reason=f.reason, elements=f.elements,
+                covered_elements=[e["name"] for e in f.elements if e["status"] == "FOUND"],
+                missing_elements=[e["name"] for e in f.elements if e["status"] != "FOUND"],
+                corrective_actions=f.corrective_actions, suggested_text=f.suggested_text,
+                needs_human_review=f.needs_human_review, review_reasons=f.review_reasons,
+                validation_issues=f.validation_issues, retrieval_trace_id=f.retrieval_trace_id,
+                retrieval=f.retrieval, prompt=f.prompt, llm=f.llm, error_code=f.error_code,
+                error_message=f.error_message, company_evidence=[e for e in ev if e.kind == "company"],
+                regulatory_evidence=[e for e in ev if e.kind == "regulatory"], created_at=f.created_at,
+            ))
+        return out
 
     def cancel(self, analysis_id: str) -> AnalysisDetail:
         a = self._require(analysis_id)
@@ -213,6 +259,8 @@ class AnalysisService:
         a = self._require(analysis_id)
         if a.status not in (AnalysisStatus.FAILED.value, AnalysisStatus.CANCELLED.value):
             raise InvalidStateError("Si può rilanciare solo un'analisi fallita o annullata.")
+        if a.analysis_requested_at is not None:  # the requirement analysis failed: it needs no original files
+            return self.run_requirements(analysis_id)
         missing = [link.document.filename for link in a.documents if not link.document.stored_filename]
         if missing:
             raise InvalidStateError("File originali non più disponibili: " + ", ".join(missing) +
@@ -274,6 +322,13 @@ class AnalysisService:
         return len(rows)
 
     # ================================================================= helpers
+    @staticmethod
+    def _selection_open(a: Analysis) -> bool:
+        """Prepared (Phase 7 done) and not running."""
+        return a.prepared_at is not None and a.status in (
+            AnalysisStatus.PREPARED.value, AnalysisStatus.ANALYZED.value, AnalysisStatus.FAILED.value,
+            AnalysisStatus.CANCELLED.value)
+
     def _submit(self, analysis_id: str) -> None:
         self.runner.submit(f"analysis:{analysis_id}", self.run_pipeline, analysis_id)
         self.session.expire_all()  # the job uses its own session

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AnalysisProgress } from "../components/analysis/AnalysisProgress";
 import { DocumentPanel } from "../components/analysis/DocumentPanel";
+import { FindingsList } from "../components/analysis/FindingsList";
 import { RequirementsSelection } from "../components/analysis/RequirementsSelection";
 import { ErrorNotice } from "../components/common/ErrorNotice";
 import { AuditTimeline } from "../components/kb/AuditTimeline";
@@ -24,6 +25,8 @@ export function AnalysisPage() {
   // Reload dependent data when the status changes (e.g. DISCOVERING -> PREPARED).
   const reqs = useResource((s) => analysisService.requirements(analysisId, s), [analysisId, status]);
   const events = useResource((s) => analysisService.events(analysisId, s), [analysisId, status]);
+  const progressDone = a?.summary.progress?.done;
+  const findings = useResource((s) => analysisService.findings(analysisId, s), [analysisId, status, progressDone]);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,12 +99,40 @@ export function AnalysisPage() {
       {a.status === "PREPARED" && (
         <section className="notice notice--info analysis-pending">
           <h2 className="notice__title">Pre-analisi completata</h2>
-          <p>Documenti elaborati e requisiti pertinenti proposti. Verificare la selezione qui sotto: sarà l'insieme dei
-            requisiti da analizzare uno per uno (retrieval normativo e valutazione con {a.llm_model}).</p>
-          <p className="small">L'analisi requisito per requisito non è ancora disponibile in questa versione
-            (fase 8 dello sviluppo): nessuna valutazione di conformità è stata prodotta.</p>
+          <p>Documenti elaborati e requisiti pertinenti proposti. Verificare la selezione qui sotto, poi avviare l'analisi
+            requisito per requisito: per ciascuno il sistema recupera le fonti normative dalla Knowledge Base e le evidenze
+            dai documenti, e {a.llm_model} ne valuta la copertura.</p>
         </section>
       )}
+      {a.can_run_requirements && (
+        <div className="actions">
+          <button className="button button--primary" disabled={busy}
+            onClick={() => void act(async () => detail.setData(await analysisService.run(a.id)))}>
+            {a.analysis_requested_at ? "Ripeti l'analisi dei requisiti" : "Avvia l'analisi dei requisiti"} ({s.selected ?? 0})
+          </button>
+          <span className="muted small">Circa {Math.max(1, Math.round(((s.selected ?? 0) * 45) / 60))} minuti stimati
+            {a.analysis_requested_at && a.status === "ANALYZED" ? " · i risultati attuali verranno sostituiti" : ""}.</span>
+        </div>
+      )}
+      {a.status === "ANALYZED" && (
+        <section className="notice notice--info">
+          <h2 className="notice__title">Analisi dei requisiti completata</h2>
+          <p>{a.progress_message} La verifica deterministica degli elementi (Requirements Engine, fase 9) e il report
+            (fase 10) non sono ancora disponibili: lo stato mostrato è quello proposto dal modello, con i controlli
+            automatici sulle citazioni.</p>
+        </section>
+      )}
+      {s.findings && Object.keys(s.findings).length > 0 && (
+        <div className="summary">
+          {(["CONFORME", "PARZIALE", "MANCANTE", "NON_APPLICABILE", "NON_DETERMINABILE"] as const).map((k) => (
+            <div key={k} className="summary__item"><div className="summary__value">{s.findings?.[k] ?? 0}</div>
+              <div className="summary__label"><StatusBadge status={k} /></div></div>
+          ))}
+          {s.needs_review != null && <div className="summary__item summary__item--warn"><div className="summary__value">{s.needs_review}</div>
+            <div className="summary__label">Da rivedere</div></div>}
+        </div>
+      )}
+      {findings.data && findings.data.length > 0 && <FindingsList findings={findings.data} />}
 
       {s.applicable_requirements != null && (
         <div className="summary">
@@ -119,7 +150,8 @@ export function AnalysisPage() {
 
       {reqs.error && <ErrorNotice error={reqs.error} />}
       {reqs.data && reqs.data.length > 0 && (
-        <RequirementsSelection rows={reqs.data} editable={a.status === "PREPARED" && !busy} onToggle={(r, v) => void toggle(r, v)} />
+        <RequirementsSelection rows={reqs.data}
+          editable={!!a.prepared_at && ["PREPARED", "ANALYZED", "FAILED", "CANCELLED"].includes(a.status) && !busy} onToggle={(r, v) => void toggle(r, v)} />
       )}
 
       <section className="card card--padded">

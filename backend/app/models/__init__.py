@@ -6,9 +6,18 @@ Phase 4: vector_indexes, kb_chunks, embedding_cache.
 Phase 5: retrieval_traces (+ SQLite FTS5 table kb_chunks_fts, created by migration only).
 Phase 6: requirements, prompt_versions, background_jobs.
 Phase 7: documents, document_chunks, analyses, analysis_documents, analysis_requirements.
+Phase 8: findings, evidences.
 """
 
-from app.models.analysis import Analysis, AnalysisDocument, AnalysisRequirement, CompanyDocument, DocumentChunk
+from app.models.analysis import (
+    Analysis,
+    AnalysisDocument,
+    AnalysisRequirement,
+    CompanyDocument,
+    DocumentChunk,
+    Evidence,
+    Finding,
+)
 from app.models.audit import AuditEvent
 from app.models.index import EmbeddingCacheEntry, KnowledgeChunk, VectorIndex
 from app.models.knowledge import KnowledgeDocument, KnowledgeVersion
@@ -17,6 +26,7 @@ from app.models.retrieval import RetrievalTrace
 
 __all__ = [
     "Analysis", "AnalysisDocument", "AnalysisRequirement", "AuditEvent", "CompanyDocument", "DocumentChunk",
+    "Evidence", "Finding",
     "BackgroundJob", "EmbeddingCacheEntry", "KnowledgeChunk", "KnowledgeDocument",
     "KnowledgeVersion", "PromptVersion", "Requirement", "RetrievalTrace", "VectorIndex",
 ]

@@ -1,5 +1,5 @@
 import type {
-  AnalysisCreate, AnalysisDetail, AnalysisReadiness, AnalysisRequirement, AnalysisSummary, CompanyDocument,
+  AnalysisCreate, AnalysisDetail, AnalysisReadiness, AnalysisRequirement, AnalysisSummary, CompanyDocument, Finding,
 } from "../types/analysis";
 import type { AuditEvent } from "../types/knowledge";
 import { apiDelete, apiGet, apiPatch, apiPostForm, apiPostJson } from "./apiClient";
@@ -19,6 +19,8 @@ export const analysisService = {
     apiGet<AnalysisRequirement[]>(`/analyses/${id}/requirements`, signal),
   updateSelection: (id: string, changes: { id: number; selected: boolean }[]) =>
     apiPatch<AnalysisRequirement[]>(`/analyses/${id}/requirements`, { changes }),
+  run: (id: string) => apiPostJson<AnalysisDetail>(`/analyses/${id}/run`),
+  findings: (id: string, signal?: AbortSignal) => apiGet<Finding[]>(`/analyses/${id}/findings`, signal),
   events: (id: string, signal?: AbortSignal) => apiGet<AuditEvent[]>(`/analyses/${id}/events`, signal),
   cancel: (id: string) => apiPostJson<AnalysisDetail>(`/analyses/${id}/cancel`),
   retry: (id: string) => apiPostJson<AnalysisDetail>(`/analyses/${id}/retry`),

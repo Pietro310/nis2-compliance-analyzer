@@ -1,4 +1,6 @@
-"""Analysis pipeline, Phase 7 part (spec §20, §37):
+"""Analysis pipeline (spec §20, §21, §37).
+
+Preparation (Phase 7):
 
     QUEUED
       -> PARSING       parse every document, structure analysis / section detection
@@ -7,8 +9,14 @@
       -> PREPARED      waiting for the user to confirm the requirement selection
     (FAILED / CANCELLED at any step)
 
-Requirement-by-requirement analysis (RETRIEVING -> ANALYZING -> BUILDING_REPORT ->
-COMPLETED) continues from PREPARED in the next phases.
+Requirement-by-requirement analysis (Phase 8), started by the user from PREPARED:
+
+    QUEUED -> (RETRIEVING -> ANALYZING) for each selected requirement -> ANALYZED
+
+Each requirement gets a Finding; a requirement whose analysis fails is recorded as a failed
+finding (NON_DETERMINABILE + error) and the analysis continues. The analysis fails as a whole
+only when the model runtime or the Knowledge Base index is unavailable.
+The Requirements Engine (Phase 9) and the report (Phase 10) continue from ANALYZED.
 
 Runs on the analysis runner (one analysis at a time); LLM calls are additionally
 serialised by MAX_CONCURRENT_LLM_JOBS. Each step persists its state, so progress
@@ -21,14 +29,24 @@ import logging
 import time
 from collections.abc import Callable
 
-from sqlalchemy import delete
+import numpy as np
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import AppError, ErrorCode
-from app.models.analysis import Analysis, AnalysisRequirement
-from app.models.enums import AnalysisStatus, AuditEventType
+from app.core.errors import (
+    AppError,
+    ErrorCode,
+    InvalidStateError,
+    ModelNotInstalledError,
+    OllamaUnavailableError,
+    QdrantUnavailableError,
+)
+from app.models.analysis import Analysis, AnalysisRequirement, CompanyDocument, DocumentChunk, Finding
+from app.models.enums import AnalysisStatus, AssessmentStatus, AuditEventType, DocumentStatus
 from app.models.knowledge import utcnow
+from app.models.requirements import Requirement
+from app.services.analysis.assessment import CompanyCorpus, RequirementAssessor
 from app.services.analysis.classification import DocumentClassifier, catalog_domains
 from app.services.analysis.discovery import DISCOVERY_VERSION, CandidateDiscovery, ChunkRef
 from app.services.analysis.documents import chunk_and_embed, chunk_vector, parse_document
@@ -42,6 +60,8 @@ from app.services.llm.prompts import register_prompt
 from app.services.parsers.models import DocumentContent
 from app.services.parsers.registry import ParserRegistry
 from app.services.rag.chunker import CHUNKER_VERSION
+from app.services.rag.retrieval import RetrievalEngine
+from app.services.rag.vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +79,10 @@ class AnalysisPipeline:
         registry: ParserRegistry,
         embedder: EmbeddingProvider,
         llm: LLMProvider,
+        vector_store: VectorStore,
     ) -> None:
         self._sessions = session_factory
+        self.vector_store = vector_store
         self.settings = settings
         self.storage = storage
         self.registry = registry
@@ -78,7 +100,10 @@ class AnalysisPipeline:
                 return
             started = time.perf_counter()
             try:
-                self._run(session, analysis)
+                if analysis.analysis_requested_at is not None:
+                    self._run_requirements(session, analysis)
+                else:
+                    self._run(session, analysis)
             except Cancelled:
                 session.rollback()
                 self._finish(session, analysis, AnalysisStatus.CANCELLED, "Analisi annullata dall'utente.",
@@ -241,6 +266,167 @@ class AnalysisPipeline:
                      details={"summary": a.summary, "durations_ms": durations})
         session.commit()
         logger.info("Analysis %s prepared: %d/%d candidates, %d chunks", a.id, candidates, len(found), len(chunks))
+
+    # =========================================================== requirements
+    def _run_requirements(self, session: Session, a: Analysis) -> None:
+        s = self.settings
+        started = time.perf_counter()
+        rows = [r for r in a.requirements if r.selected]
+        if not rows:
+            raise AppError("Nessun requisito selezionato.", code=ErrorCode.VALIDATION_ERROR)
+        usable_sources, fingerprint = kb_readiness(session)
+        if usable_sources == 0:
+            raise AppError("Knowledge Base non utilizzabile: nessuna fonte indicizzata.", code=ErrorCode.KB_NOT_READY)
+        a.error_code = a.error_message = None
+        a.finished_at = a.analyzed_at = None
+        a.llm_model = self.llm.model_name
+        a.embedding_model = self.embedder.model_name
+        a.kb_fingerprint = fingerprint
+        engine = RetrievalEngine(session, s, self.embedder, self.vector_store)
+        assessor = RequirementAssessor(s, self.llm, self.embedder, engine)
+        template = assessor.template()
+        register_prompt(session, template)
+        a.prompts = [p for p in a.prompts if p.get("prompt_id") != template.prompt_id] + [template.ref]
+        a.parameters = {**a.parameters, "evidence_top_k": s.analysis_evidence_top_k,
+                        "evidence_max_tokens": s.analysis_evidence_max_tokens,
+                        "evidence_min_score": s.analysis_evidence_min_score,
+                        "regulatory_context_max_tokens": s.rag_context_max_tokens,
+                        "rag_final_top_k": s.rag_final_top_k, "llm_num_ctx": s.llm_num_ctx}
+        session.execute(delete(Finding).where(Finding.analysis_id == a.id))
+        record_event(session, AuditEventType.ANALYSIS_REQUIREMENTS_STARTED, entity_type="analysis", entity_id=a.id,
+                     details={"requirements": [r.requirement_id for r in rows], "llm_model": a.llm_model,
+                              "embedding_model": a.embedding_model, "kb_fingerprint": fingerprint,
+                              "prompt": template.ref})
+        session.commit()
+
+        corpus, documents_label, partial = self._corpus(session, a)
+        catalog = {r.id: r for r in session.scalars(select(Requirement).where(
+            Requirement.id.in_([x.requirement_pk for x in rows])))}
+        present = [catalog[x.requirement_pk] for x in rows if x.requirement_pk in catalog]
+        vectors = dict(zip([r.id for r in present],
+                           CandidateDiscovery(session, s, self.embedder).requirement_vectors(present), strict=True))
+        session.commit()  # embedding cache entries
+
+        counts: dict[str, int] = {}
+        failed = review = 0
+        for i, row in enumerate(rows, start=1):
+            self._check_cancel(session, a)
+            label = row.requirement_id + (f" ({row.variant})" if row.variant else "")
+            self._set(session, a, AnalysisStatus.RETRIEVING, "retrieval",
+                      f"Requisito {i}/{len(rows)}: {label} — recupero fonti ed evidenze…")
+            req = catalog.get(row.requirement_pk)
+            finding = Finding(analysis_id=a.id, analysis_requirement_id=row.id, position=i,
+                              requirement_pk=row.requirement_pk, requirement_id=row.requirement_id,
+                              variant=row.variant, title=row.title,
+                              requirement_text=req.description if req else "",
+                              requirement_text_sha256=req.source_text_sha256 if req else row.requirement_text_sha256,
+                              elements_source="none", prompt=template.ref)
+            t = time.perf_counter()
+            try:
+                if req is None or not req.active:
+                    raise AppError("Requisito non più presente o disattivato nel catalogo.",
+                                   code=ErrorCode.NOT_FOUND)
+                a.status = AnalysisStatus.ANALYZING.value
+                a.stage = "llm"
+                a.progress_message = f"Requisito {i}/{len(rows)}: {label} — valutazione con {self.llm.model_name}…"
+                result = assessor.assess(a, req, corpus, vectors[req.id], documents_label=documents_label,
+                                         extraction_partial=partial)
+            except (OllamaUnavailableError, ModelNotInstalledError, QdrantUnavailableError, InvalidStateError):
+                raise  # nothing else can be analysed: the analysis fails, the cause is shown
+            except AppError as exc:
+                session.rollback()
+                failed += 1
+                self._failed_finding(session, finding, str(exc.code), exc.message, t)
+                counts[finding.status] = counts.get(finding.status, 0) + 1
+                self._progress_summary(session, a, i, len(rows), failed, counts)
+                continue
+            v = result.value
+            assert v is not None
+            finding.elements_source = result.elements_source
+            finding.status = finding.llm_status = v.status
+            finding.confidence = round(v.confidence, 3)
+            finding.summary = v.summary.strip()
+            finding.reason = v.reason.strip()
+            finding.elements = result.elements
+            finding.corrective_actions = [x.strip() for x in v.corrective_actions if x.strip()]
+            finding.suggested_text = (v.suggested_text or "").strip() or None
+            finding.review_reasons = list(dict.fromkeys(result.review_reasons))
+            finding.needs_human_review = bool(finding.review_reasons) or v.status == "NON_DETERMINABILE"
+            finding.validation_issues = result.issues
+            finding.retrieval_trace_id = result.trace_id
+            finding.retrieval = result.retrieval
+            finding.llm = result.llm | {"duration_total_ms": _ms(t)}
+            finding.evidences = result.evidences
+            session.add(finding)
+            review += int(finding.needs_human_review)
+            counts[finding.status] = counts.get(finding.status, 0) + 1
+            record_event(session, AuditEventType.REQUIREMENT_ANALYZED, entity_type="analysis", entity_id=a.id,
+                         details={"requirement_id": row.requirement_id, "variant": row.variant,
+                                  "status": finding.status, "confidence": finding.confidence,
+                                  "needs_human_review": finding.needs_human_review,
+                                  "company_evidence": sum(1 for e in finding.evidences if e.kind == "company"),
+                                  "regulatory_evidence": sum(1 for e in finding.evidences if e.kind == "regulatory"),
+                                  "issues": [x["type"] for x in result.issues], "trace_id": result.trace_id,
+                                  "llm": result.llm})
+            self._progress_summary(session, a, i, len(rows), failed, counts)
+
+        a.step_durations_ms = {**a.step_durations_ms, "requirements": _ms(started)}
+        a.summary = {**a.summary, "findings": counts, "analyzed": len(rows), "failed": failed,
+                     "needs_review": review + failed}
+        a.status = AnalysisStatus.ANALYZED.value
+        a.stage = None
+        a.analyzed_at = utcnow()
+        a.progress_message = (f"Analisi requisiti completata: {len(rows)} requisiti, {review + failed} da rivedere"
+                              + (f", {failed} non riusciti" if failed else "") + ".")
+        record_event(session, AuditEventType.ANALYSIS_ANALYZED, entity_type="analysis", entity_id=a.id,
+                     details={"findings": counts, "failed": failed, "needs_review": review + failed,
+                              "duration_ms": _ms(started)})
+        session.commit()
+        logger.info("Analysis %s analyzed: %s (%d failed)", a.id, counts, failed)
+
+    def _corpus(self, session: Session, a: Analysis) -> tuple[CompanyCorpus, str, bool]:
+        doc_ids = [link.document_id for link in a.documents]
+        chunks = list(session.scalars(select(DocumentChunk).where(DocumentChunk.document_id.in_(doc_ids))
+                                      .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)))
+        if not chunks:
+            raise AppError("Nessuna evidenza estratta dai documenti: rilanciare la pre-analisi.",
+                           code=ErrorCode.ANALYSIS_FAILED)
+        models = {c.embedding_model for c in chunks}
+        if models != {self.embedder.model_name}:
+            raise AppError("Le evidenze sono state calcolate con un altro modello di embedding: creare una nuova "
+                           "analisi.", code=ErrorCode.ANALYSIS_FAILED)
+        docs = {d.id: d for d in session.scalars(select(CompanyDocument).where(CompanyDocument.id.in_(doc_ids)))}
+        matrix = np.asarray([chunk_vector(c) for c in chunks], dtype=np.float32)
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        corpus = CompanyCorpus(
+            chunk_ids=[c.id for c in chunks], document_ids=[c.document_id for c in chunks],
+            filenames=[docs[c.document_id].filename for c in chunks], citations=[c.citation for c in chunks],
+            texts=[c.text for c in chunks], tokens=[c.token_estimate for c in chunks], matrix=matrix / norms,
+        )
+        label = ", ".join(d.filename for d in docs.values())
+        partial = any(d.status == DocumentStatus.PARSED.value and d.status_message for d in docs.values())
+        return corpus, label, partial
+
+    def _failed_finding(self, session: Session, f: Finding, code: str, message: str, started: float) -> None:
+        f.outcome = "failed"
+        f.status = AssessmentStatus.NON_DETERMINABILE.value
+        f.needs_human_review = True
+        f.review_reasons = ["analisi del requisito non riuscita"]
+        f.error_code = code
+        f.error_message = message
+        f.llm = {"duration_total_ms": _ms(started)}
+        session.add(f)
+        record_event(session, AuditEventType.REQUIREMENT_ANALYSIS_FAILED, entity_type="analysis",
+                     entity_id=f.analysis_id, details={"requirement_id": f.requirement_id, "variant": f.variant,
+                                                       "error_code": code, "error": message[:500]})
+        session.commit()
+        logger.warning("Requirement %s failed in analysis %s: %s", f.requirement_id, f.analysis_id, message)
+
+    def _progress_summary(self, session: Session, a: Analysis, done: int, total: int, failed: int,
+                          counts: dict[str, int]) -> None:
+        a.summary = {**a.summary, "progress": {"done": done, "total": total, "failed": failed}, "findings": counts}
+        session.commit()
 
     # ================================================================ helpers
     def _set(self, session: Session, a: Analysis, status: AnalysisStatus, stage: str, message: str) -> None:

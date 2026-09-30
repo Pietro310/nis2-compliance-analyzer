@@ -100,6 +100,10 @@ class AuditEventType(StrEnum):
     ANALYSIS_CANCELLED = "ANALYSIS_CANCELLED"
     ANALYSIS_SELECTION_UPDATED = "ANALYSIS_SELECTION_UPDATED"
     ANALYSIS_DELETED = "ANALYSIS_DELETED"
+    ANALYSIS_REQUIREMENTS_STARTED = "ANALYSIS_REQUIREMENTS_STARTED"
+    REQUIREMENT_ANALYZED = "REQUIREMENT_ANALYZED"
+    REQUIREMENT_ANALYSIS_FAILED = "REQUIREMENT_ANALYSIS_FAILED"
+    ANALYSIS_ANALYZED = "ANALYSIS_ANALYZED"
 
 
 class VectorIndexStatus(StrEnum):
@@ -115,7 +119,8 @@ class AnalysisStatus(StrEnum):
     Phase 7 runs QUEUED -> PARSING -> DISCOVERING -> PREPARED: the documents are parsed,
     structured, classified and the pertinent requirements are proposed. PREPARED waits for
     the user to confirm the requirement selection; requirement-by-requirement analysis
-    (RETRIEVING -> ANALYZING -> BUILDING_REPORT -> COMPLETED) starts from there (Phase 8+).
+    (RETRIEVING <-> ANALYZING, one requirement at a time) then leads to ANALYZED (Phase 8);
+    the Requirements Engine and the report (BUILDING_REPORT -> COMPLETED) follow (Phases 9-10).
     """
 
     QUEUED = "QUEUED"
@@ -124,6 +129,7 @@ class AnalysisStatus(StrEnum):
     PREPARED = "PREPARED"
     RETRIEVING = "RETRIEVING"
     ANALYZING = "ANALYZING"
+    ANALYZED = "ANALYZED"  # requirement-by-requirement LLM analysis done (Phase 8); engine + report follow
     BUILDING_REPORT = "BUILDING_REPORT"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
@@ -156,3 +162,21 @@ class CompanyDocumentType(StrEnum):
     REPORT = "report_verbale"
     CONTRACT = "contratto_accordo"
     OTHER = "altro"
+
+
+class AssessmentStatus(StrEnum):
+    """Assessment of one requirement (spec §22). Never free text."""
+
+    CONFORME = "CONFORME"
+    PARZIALE = "PARZIALE"
+    MANCANTE = "MANCANTE"
+    NON_APPLICABILE = "NON_APPLICABILE"
+    NON_DETERMINABILE = "NON_DETERMINABILE"
+
+
+class ElementStatus(StrEnum):
+    """Presence of a mandatory element in the company evidence (input of the Requirements Engine, spec §29)."""
+
+    FOUND = "FOUND"
+    PARTIAL = "PARTIAL"
+    MISSING = "MISSING"

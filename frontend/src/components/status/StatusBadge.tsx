@@ -40,6 +40,17 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   RETRIEVING: { label: "Retrieval", tone: "info" },
   ANALYZING: { label: "Analisi LLM", tone: "info" },
   BUILDING_REPORT: { label: "Report", tone: "info" },
+  ANALYZED: { label: "Analisi requisiti completata", tone: "info" },
+  // assessments (spec §22)
+  CONFORME: { label: "Conforme", tone: "success" },
+  PARZIALE: { label: "Parziale", tone: "warning" },
+  MANCANTE: { label: "Mancante", tone: "danger" },
+  NON_APPLICABILE: { label: "Non applicabile", tone: "neutral" },
+  NON_DETERMINABILE: { label: "Non determinabile", tone: "neutral" },
+  el_FOUND: { label: "Presente", tone: "success" },
+  el_PARTIAL: { label: "Parziale", tone: "warning" },
+  el_MISSING: { label: "Mancante", tone: "danger" },
+  review: { label: "Da rivedere", tone: "warning" },
   // classification
   cls_done: { label: "Classificato", tone: "success" },
   cls_failed: { label: "Non classificato", tone: "danger" },

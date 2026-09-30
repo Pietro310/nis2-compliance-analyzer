@@ -93,7 +93,7 @@ class CandidateDiscovery:
         if not requirements:
             return []
         s = self.settings
-        req_vectors = self._requirement_vectors(requirements)
+        req_vectors = self.requirement_vectors(requirements)
         if chunks:
             doc_m = _normalised(np.asarray([c.vector for c in chunks], dtype=np.float32))
             req_m = _normalised(np.asarray(req_vectors, dtype=np.float32))
@@ -132,7 +132,7 @@ class CandidateDiscovery:
         return out
 
     # ------------------------------------------------------------------ helpers
-    def _requirement_vectors(self, requirements: list[Requirement]) -> list[list[float]]:
+    def requirement_vectors(self, requirements: list[Requirement]) -> list[list[float]]:
         model = self.embedder.model_name
         texts = [requirement_query(r) for r in requirements]
         keys = [hashlib.sha256(f"query|{REQUIREMENT_INSTRUCTION}|{t}".encode()).hexdigest() for t in texts]

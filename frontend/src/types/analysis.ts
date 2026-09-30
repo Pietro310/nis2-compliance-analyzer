@@ -1,7 +1,7 @@
 import type { EntityType } from "./knowledge";
 
 export type AnalysisStatus =
-  | "QUEUED" | "PARSING" | "DISCOVERING" | "PREPARED" | "RETRIEVING" | "ANALYZING" | "BUILDING_REPORT"
+  | "QUEUED" | "PARSING" | "DISCOVERING" | "PREPARED" | "RETRIEVING" | "ANALYZING" | "ANALYZED" | "BUILDING_REPORT"
   | "COMPLETED" | "FAILED" | "CANCELLED";
 
 export const ACTIVE_ANALYSIS_STATES: AnalysisStatus[] = [
@@ -100,6 +100,11 @@ export interface AnalysisSummaryData {
   selected?: number;
   topics?: string[];
   warnings?: string[];
+  progress?: { done: number; total: number; failed: number };
+  findings?: Partial<Record<AssessmentStatus, number>>;
+  analyzed?: number;
+  failed?: number;
+  needs_review?: number;
 }
 
 export interface AnalysisSummary {
@@ -132,6 +137,9 @@ export interface AnalysisDetail extends AnalysisSummary {
   parameters: Record<string, unknown>;
   step_durations_ms: Record<string, number>;
   started_at: string | null;
+  analysis_requested_at: string | null;
+  analyzed_at: string | null;
+  can_run_requirements: boolean;
   documents: AnalysisDocument[];
 }
 
@@ -183,4 +191,64 @@ export interface AnalysisCreate {
   sectors?: string[];
   notes?: string;
   documents: { document_id: string; declared_type?: CompanyDocumentType }[];
+}
+
+export type AssessmentStatus = "CONFORME" | "PARZIALE" | "MANCANTE" | "NON_APPLICABILE" | "NON_DETERMINABILE";
+
+export interface Evidence {
+  kind: "company" | "regulatory";
+  ref: string;
+  document_id: string;
+  document_title: string;
+  document_version: string | null;
+  version_id: string | null;
+  chunk_id: string;
+  citation: string;
+  quote: string;
+  grounded: boolean;
+  score: number | null;
+}
+
+export interface FindingElement {
+  name: string;
+  status: "FOUND" | "PARTIAL" | "MISSING";
+  evidence_refs: string[];
+  note: string;
+  catalog_element_id: string | null;
+  supported: boolean;
+  cited: boolean;
+}
+
+export interface Finding {
+  id: string;
+  position: number;
+  requirement_pk: string;
+  requirement_id: string;
+  variant: string;
+  title: string;
+  requirement_text: string;
+  elements_source: "validated" | "draft" | "none";
+  outcome: "ok" | "failed";
+  status: AssessmentStatus;
+  llm_status: AssessmentStatus | null;
+  confidence: number | null;
+  summary: string | null;
+  reason: string | null;
+  elements: FindingElement[];
+  covered_elements: string[];
+  missing_elements: string[];
+  corrective_actions: string[];
+  suggested_text: string | null;
+  needs_human_review: boolean;
+  review_reasons: string[];
+  validation_issues: { type: string; [k: string]: unknown }[];
+  retrieval_trace_id: number | null;
+  retrieval: { best_company_score?: number; own_source_retrieved?: boolean };
+  prompt: { prompt_id?: string; version?: string };
+  llm: { model?: string; duration_ms?: number; duration_total_ms?: number; repaired?: boolean };
+  error_code: string | null;
+  error_message: string | null;
+  company_evidence: Evidence[];
+  regulatory_evidence: Evidence[];
+  created_at: string;
 }

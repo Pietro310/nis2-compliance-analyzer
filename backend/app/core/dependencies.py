@@ -176,8 +176,9 @@ def get_analysis_service(
     registry: Annotated[ParserRegistry, Depends(get_parser_registry)],
     embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
     llm: Annotated[LLMProvider, Depends(get_llm_provider)],
+    vector_store: Annotated[VectorStore, Depends(get_vector_store)],
 ) -> AnalysisService:
-    pipeline = AnalysisPipeline(factory, settings, storage, registry, embedder, llm)
+    pipeline = AnalysisPipeline(factory, settings, storage, registry, embedder, llm, vector_store)
     return AnalysisService(session, settings, storage, runner, pipeline.run, llm.model_name, embedder.model_name)
 
 
@@ -186,6 +187,7 @@ def build_analysis_service(session: Session) -> AnalysisService:
     settings = get_settings()
     storage = FileStorage(settings)
     llm, embedder = get_llm_provider(), get_embedding_provider()
-    pipeline = AnalysisPipeline(get_session_factory(), settings, storage, get_parser_registry(), embedder, llm)
+    pipeline = AnalysisPipeline(get_session_factory(), settings, storage, get_parser_registry(), embedder, llm,
+                                get_vector_store())
     return AnalysisService(session, settings, storage, get_analysis_runner(), pipeline.run, llm.model_name,
                            embedder.model_name)
