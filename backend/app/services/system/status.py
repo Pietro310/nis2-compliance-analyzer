@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.core.config import Settings
 from app.core.database import check_database
@@ -126,6 +126,15 @@ class SystemStatusService:
                 status=kb_state, message="Qdrant unreachable.", info={"collection": s.qdrant_collection}
             )
 
+        # Sources registered in the application database (independent of Qdrant).
+        kb_detail = details["knowledge_base"]
+        kb_detail.info.update(self._kb_registry_counts())
+        if kb_state is KnowledgeBaseState.NOT_CONFIGURED and kb_detail.info.get("sources_registered"):
+            kb_detail.message = (
+                f"{kb_detail.info['sources_registered']} fonti registrate, "
+                f"{kb_detail.info.get('sources_processed', 0)} elaborate, nessuna ancora indicizzata."
+            )
+
         if database is ComponentState.ERROR:
             overall = OverallState.DOWN
         elif (
@@ -151,6 +160,18 @@ class SystemStatusService:
             checked_at=datetime.now(UTC),
             details=details,
         )
+
+    def _kb_registry_counts(self) -> dict[str, object]:
+        try:
+            with self._engine.connect() as conn:
+                registered = conn.execute(text("SELECT COUNT(*) FROM knowledge_documents")).scalar() or 0
+                processed = conn.execute(text(
+                    "SELECT COUNT(*) FROM knowledge_documents d JOIN knowledge_versions v "
+                    "ON v.document_pk = d.id AND v.is_current = :cur WHERE d.active = :act"
+                ), {"cur": True, "act": True}).scalar() or 0
+            return {"sources_registered": registered, "sources_processed": processed}
+        except Exception:  # noqa: BLE001 - tables missing until migrations are applied
+            return {"sources_registered": None, "registry_error": "migrations not applied"}
 
     @staticmethod
     def _model_detail(model: str, installed: dict) -> tuple[ModelState, ComponentDetail]:

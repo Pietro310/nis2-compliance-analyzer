@@ -1,6 +1,7 @@
-type Tone = "success" | "warning" | "danger" | "neutral";
+type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
 const MAP: Record<string, { label: string; tone: Tone }> = {
+  // system status
   ok: { label: "OK", tone: "success" },
   error: { label: "Errore", tone: "danger" },
   available: { label: "Disponibile", tone: "success" },
@@ -10,9 +11,23 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   not_configured: { label: "Non configurata", tone: "warning" },
   degraded: { label: "Degradato", tone: "warning" },
   down: { label: "Non operativo", tone: "danger" },
+  // knowledge base pipeline
+  UPLOADED: { label: "Caricato", tone: "info" },
+  PARSING: { label: "In elaborazione", tone: "info" },
+  PARSED: { label: "Elaborato", tone: "success" },
+  INDEXING: { label: "In indicizzazione", tone: "info" },
+  INDEXED: { label: "Indicizzato", tone: "success" },
+  FAILED: { label: "Errore", tone: "danger" },
+  OCR_REQUIRED: { label: "OCR necessario", tone: "warning" },
+  DISABLED: { label: "Disattivato", tone: "neutral" },
+  // authority
+  authoritative: { label: "Vincolante", tone: "info" },
+  official: { label: "Ufficiale", tone: "neutral" },
+  internal: { label: "Interna", tone: "warning" },
+  reference: { label: "Riferimento", tone: "neutral" },
 };
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status, title }: { status: string; title?: string }) {
   const { label, tone } = MAP[status] ?? { label: status, tone: "neutral" as Tone };
-  return <span className={`badge badge--${tone}`}>{label}</span>;
+  return <span className={`badge badge--${tone}`} title={title}>{label}</span>;
 }

@@ -28,6 +28,9 @@ class ErrorCode(StrEnum):
     ANALYSIS_FAILED = "ANALYSIS_FAILED"
     VALIDATION_ERROR = "VALIDATION_ERROR"
     NOT_FOUND = "NOT_FOUND"
+    DUPLICATE_DOCUMENT = "DUPLICATE_DOCUMENT"
+    CONFLICT = "CONFLICT"
+    INVALID_STATE = "INVALID_STATE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
@@ -97,4 +100,34 @@ class PasswordProtectedError(AppError):
 
 class ParsingError(AppError):
     code = ErrorCode.PARSING_FAILED
+    http_status = 422
+
+
+class FileTooLargeError(AppError):
+    code = ErrorCode.FILE_TOO_LARGE
+    http_status = 413
+
+
+class NotFoundError(AppError):
+    code = ErrorCode.NOT_FOUND
+    http_status = 404
+
+
+class ConflictError(AppError):
+    code = ErrorCode.CONFLICT
+    http_status = 409
+
+
+class DuplicateDocumentError(AppError):
+    code = ErrorCode.DUPLICATE_DOCUMENT
+    http_status = 409
+
+
+class InvalidStateError(AppError):
+    code = ErrorCode.INVALID_STATE
+    http_status = 409
+
+
+class ValidationFailedError(AppError):
+    code = ErrorCode.VALIDATION_ERROR
     http_status = 422

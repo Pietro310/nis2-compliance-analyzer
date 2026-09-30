@@ -1,6 +1,6 @@
 # Convenience commands. Run from the project root.
 PY := backend/.venv/bin/python
-.PHONY: help setup qdrant qdrant-stop backend frontend verify smoke test test-integration lint migrate
+.PHONY: help setup qdrant qdrant-stop backend frontend verify smoke test test-integration lint migrate kb-plan kb-ingest
 
 help:            ## Show available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n", $$1, $$2}'
@@ -10,6 +10,7 @@ setup:           ## Create venv, install backend + frontend deps, create .env
 	test -d backend/.venv || python3 -m venv backend/.venv
 	backend/.venv/bin/pip install -r backend/requirements-dev.txt
 	cd frontend && npm install
+	cd backend && .venv/bin/alembic upgrade head
 
 qdrant:          ## Start Qdrant (Docker, persistent storage in ./qdrant_storage)
 	docker compose up -d qdrant
@@ -31,6 +32,12 @@ smoke:           ## verify + a real embedding and LLM request
 
 migrate:         ## Apply database migrations
 	cd backend && .venv/bin/alembic upgrade head
+
+kb-plan:         ## Show what the Knowledge Base manifest would import (no changes)
+	$(PY) scripts/ingest_kb.py --dry-run
+
+kb-ingest:       ## Import/update Knowledge Base sources from knowledge_base_manifest.toml
+	$(PY) scripts/ingest_kb.py
 
 test:            ## Unit tests (no external services needed)
 	cd backend && .venv/bin/pytest

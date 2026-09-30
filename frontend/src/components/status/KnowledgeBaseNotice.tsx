@@ -1,16 +1,20 @@
-/** First-run guidance shown while the Knowledge Base has no indexed sources. */
-export function KnowledgeBaseNotice() {
+import { Link } from "react-router-dom";
+import type { KnowledgeStats } from "../../types/knowledge";
+
+/** First-run guidance (spec §59) shown while the Knowledge Base cannot support an analysis. */
+export function KnowledgeBaseNotice({ stats }: { stats: KnowledgeStats | null }) {
+  const registered = stats?.sources_total ?? 0;
   return (
     <section className="notice notice--warning" role="status">
       <h2 className="notice__title">Knowledge Base non configurata.</h2>
-      <p>
-        L'analisi normativa non è disponibile finché la Knowledge Base non contiene fonti
-        indicizzate. Per iniziare:
-      </p>
+      <p>L'analisi normativa non è disponibile finché la Knowledge Base non contiene fonti indicizzate.</p>
       <ol>
-        <li>caricare le fonti normative (NIS2, documenti ACN, requisiti, linee guida);</li>
-        <li>indicizzarle;</li>
-        <li>verificare lo stato dell'indicizzazione;</li>
+        <li className={registered > 0 ? "done" : ""}>
+          caricare le fonti normative — <Link to="/kb/new">Aggiungi fonte</Link>
+          {registered > 0 && ` (${registered} registrate, ${stats?.sources_usable ?? 0} utilizzabili)`};
+        </li>
+        <li>indicizzarle (disponibile dalla Fase 4);</li>
+        <li>verificare lo stato dell'indicizzazione nella pagina <Link to="/kb">Knowledge Base</Link>;</li>
         <li>avviare l'analisi di un documento aziendale.</li>
       </ol>
     </section>

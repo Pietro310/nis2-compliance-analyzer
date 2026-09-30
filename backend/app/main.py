@@ -37,10 +37,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         settings.app_name, settings.app_version, settings.app_env,
         settings.llm_model, settings.embedding_model, settings.qdrant_url,
     )
-    yield
-    # Close long-lived HTTP clients if they were created.
     from app.core import dependencies
+    from app.core.database import get_session_factory
 
+    # The job queue is in-process: re-queue work interrupted by a restart.
+    try:
+        with get_session_factory()() as session:
+            dependencies.build_kb_service(session).resume_pending()
+    except Exception:  # noqa: BLE001 - e.g. migrations not applied yet; reported by /system/status
+        logger.warning("Could not resume pending Knowledge Base jobs", exc_info=True)
+    yield
+    if dependencies.get_job_runner.cache_info().currsize:
+        dependencies.get_job_runner().shutdown()
+    # Close long-lived HTTP clients if they were created.
     for factory in (dependencies.get_ollama_client, dependencies.get_vector_store):
         if factory.cache_info().currsize:
             factory().close()

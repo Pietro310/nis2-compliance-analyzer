@@ -101,3 +101,33 @@ stessa logica (stack dei livelli: un titolo di livello N chiude le sezioni di li
 Validazione sulle fonti reali: le misure e i punti estratti dagli Allegati 1 e 2 (PDF) coincidono al
 100% con i fogli XLSX ufficiali ACN (37 misure/87 punti e 43 misure/116 punti),
 verificato da `tests/integration/test_kb_parsing.py`.
+
+## Knowledge Base e database (Fase 3)
+
+Tabelle (migrazione Alembic `31d68d31fd30`):
+
+| Tabella | Contenuto |
+|---|---|
+| `knowledge_documents` | fonte logica: `document_id` stabile, metadati, autorevolezza, applicabilità, attiva, validata, esclusioni dall'indice |
+| `knowledge_versions` | file di una fonte: versione, checksum SHA-256 (unico), date di validità, stato pipeline, statistiche di parsing, nome file interno (UUID) |
+| `audit_events` | registro append-only (tipo, entità, dettagli JSON, request_id); nessuna FK, sopravvive alle cancellazioni |
+
+Vincoli nel DB: `document_id` unico; `(fonte, versione)` unico; checksum unico; al più una versione
+`is_current` per fonte (indice unico parziale, valido per SQLite e PostgreSQL). I datetime sono sempre UTC
+con offset esplicito (`UTCDateTime`). Le enum sono salvate come stringhe (nessuna migrazione per aggiungere valori).
+Le altre tabelle della specifica §44 (requirements, analyses, findings, evidences, reports, prompt_versions,
+settings) sono introdotte con migrazioni dedicate nelle fasi che le usano.
+
+Flusso di caricamento:
+
+```
+upload ─► FileStorage.receive (stream su temp, limite dimensione, SHA-256)
+       ─► detect_file (contenuto ≡ estensione, cifrati/macro/legacy/zip-bomb/PDF protetti rifiutati) + MIME
+       ─► deduplicazione per checksum ─► file salvato come <uuid>.<ext> ─► record UPLOADED + audit
+       ─► JobRunner (thread, fuori dalla richiesta) ─► KnowledgeParsePipeline:
+            PARSING ─► ParserRegistry ─► data/processed/<version_id>.json ─► PARSED | OCR_REQUIRED | FAILED
+            ─► promozione a versione corrente (solo se PARSED)
+```
+
+La coda è in-process: all'avvio le versioni rimaste `UPLOADED/PARSING` vengono rimesse in coda.
+Il test `tests/unit/test_migrations.py` verifica che le migrazioni producano esattamente lo schema dei modelli.

@@ -1,5 +1,10 @@
-"""ORM models. Import every model module here so Alembic autogenerate sees it.
+"""ORM models. Every model module is imported here so Alembic autogenerate sees it.
 
-Phase 1: no tables yet. The schema (documents, knowledge_documents, requirements,
-analyses, findings, evidences, audit_events, ...) is introduced in Phase 3.
+Tables are introduced by the phase that needs them (each with its own migration):
+Phase 3: knowledge_documents, knowledge_versions, audit_events.
 """
+
+from app.models.audit import AuditEvent
+from app.models.knowledge import KnowledgeDocument, KnowledgeVersion
+
+__all__ = ["AuditEvent", "KnowledgeDocument", "KnowledgeVersion"]

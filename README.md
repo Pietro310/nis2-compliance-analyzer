@@ -15,7 +15,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 |---|---|---|
 | 1 | Scaffold, configurazione, Qdrant, FastAPI, React, health check | ✅ completata |
 | 2 | Document parsers (PDF, DOCX, XLSX, TXT, MD) | ✅ completata |
-| 3 | Knowledge Base + schema DB metadata | da fare |
+| 3 | Knowledge Base + schema DB metadata | ✅ completata |
 | 4 | Chunking + embedding + ingestione Qdrant | da fare |
 | 5 | Retrieval ibrido + debug retrieval | da fare |
 | 6 | Catalogo requisiti | da fare |
@@ -44,7 +44,7 @@ ollama pull qwen3.5:9b
 ollama pull qwen3-embedding:0.6b
 
 # 2. Dipendenze + .env
-make setup            # crea backend/.venv, installa backend e frontend, copia .env.example -> .env
+make setup            # crea backend/.venv, installa backend e frontend, copia .env.example -> .env, migra il DB
 
 # 3. Verifica ambiente
 make verify           # controlli statici
@@ -58,6 +58,7 @@ cp .env.example .env
 python3 -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements-dev.txt
 (cd frontend && npm install)
+(cd backend && .venv/bin/alembic upgrade head)
 python3 scripts/verify_environment.py --smoke
 ```
 
@@ -130,16 +131,17 @@ make lint               # ruff + typecheck TypeScript
 │   ├── app/
 │   │   ├── api/              # router FastAPI (solo HTTP, nessuna logica)
 │   │   ├── core/             # config, logging, errori, database, composition root
-│   │   ├── models/           # modelli ORM SQLAlchemy (Fase 3)
+│   │   ├── models/           # modelli ORM SQLAlchemy + vocabolari controllati
 │   │   ├── schemas/          # modelli Pydantic dell'API
 │   │   ├── services/
 │   │   │   ├── llm/          # OllamaClient (unico punto di accesso HTTP a Ollama) + LLMProvider
 │   │   │   ├── embeddings/   # EmbeddingProvider + OllamaEmbeddingProvider
 │   │   │   ├── rag/          # VectorStore + QdrantVectorStore (retrieval: Fase 5)
 │   │   │   ├── parsers/      # DocumentParser + PDF/DOCX/XLSX/TXT/MD, detection, OCR interface
+│   │   │   ├── knowledge/    # Knowledge Base: servizio, pipeline di elaborazione, storage file
 │   │   │   ├── system/       # health/readiness
 │   │   │   └── requirements/ analysis/ reports/   # fasi successive
-│   │   ├── repositories/     # accesso dati (Fase 3)
+│   │   ├── repositories/     # accesso dati
 │   │   ├── prompts/          # prompt versionati in Markdown
 │   │   └── main.py
 │   ├── alembic/              # migrazioni DB
@@ -149,7 +151,8 @@ make lint               # ruff + typecheck TypeScript
 ├── data/{knowledge_base,uploads,processed,reports,temp}/   # dati runtime (esclusi da git)
 ├── qdrant_storage/           # persistenza Qdrant (esclusa da git)
 ├── knowledge-base/           # cartella sorgente delle fonti fornite dall'utente (esclusa da git)
-├── scripts/{verify_environment,inspect_document}.py
+├── scripts/{verify_environment,inspect_document,ingest_kb}.py
+├── knowledge_base_manifest.toml   # metadati delle fonti della Knowledge Base
 ├── docs/architecture.md
 ├── docker-compose.yml
 └── Makefile
@@ -192,13 +195,73 @@ Nei DOCX la numerazione automatica di Word non viene ricostruita.
 > **Licenza PyMuPDF:** AGPL-3.0. Adatta all'uso locale/interno; valutare la licenza commerciale prima di
 > distribuire il software a terzi.
 
-## Knowledge Base
+## Knowledge Base (Fase 3)
 
-La cartella `knowledge-base/` contiene le fonti normative fornite (PDF e XLSX ACN/NIS2); tutte vengono
-già lette correttamente dai parser (test di regressione: `make test-integration`).
-L'ingestione (chunking → embedding → Qdrant) arriverà nelle Fasi 3–4 tramite la sezione
-"Knowledge Base" dell'interfaccia e lo script `scripts/ingest_kb.py`. Fino ad allora la dashboard mostra
-"Knowledge Base non configurata".
+La Knowledge Base contiene **solo le fonti di riferimento** (normativa, atti ACN, misure, linee guida,
+mapping validati), mai i documenti aziendali da analizzare.
+
+### Import iniziale dal manifest
+
+Le fonti in `knowledge-base/` sono descritte in `knowledge_base_manifest.toml` (versionato in git: contiene
+solo metadati). Ogni valore è ricavato dal documento stesso (copertina, tabella versioni, firma, articoli) o
+dalle proprietà del file; ciò che non è noto è lasciato vuoto.
+
+```bash
+make kb-plan     # mostra cosa verrebbe importato (nessuna modifica)
+make kb-ingest   # importa / aggiorna (idempotente: i file già presenti vengono saltati)
+```
+
+Decisioni sulle fonti fornite:
+
+| Fonte | Autorevolezza | Note |
+|---|---|---|
+| Determinazione ACN + Allegati 1–4 (PDF) | vincolante | in vigore dal 15/01/2026; Allegati 1/3 → importanti, 2/4 → essenziali |
+| "Modalità e specifiche di base" XLSX | ufficiale | stesso contenuto degli allegati in forma strutturata (base del catalogo requisiti, Fase 6); le citazioni legali puntano ai PDF |
+| Linee Guida ACN (Guida alla lettura v2.1, Gestione incidenti v1.1) | ufficiale | |
+| `Catalogo_documenti_NIS2.xlsx` | interna, **non validata** | non usata come riferimento finché non validata; foglio "Migrazione tue categorie" escluso dall'indice |
+| file `*-globsit.xlsx` | **esclusi** | copie di lavoro con colonne di autovalutazione: duplicherebbero i requisiti ufficiali |
+
+### Regole
+
+- **Metadati** per fonte: `document_id` stabile, titolo, emittente, tipo di fonte, tipologia, autorevolezza
+  (`authoritative` > `official` > `internal` > `reference`), applicabilità (essenziali/importanti), settori,
+  tag; per versione: versione, file, checksum SHA-256, date di pubblicazione (anche parziale, es. `2026-04`),
+  efficacia e scadenza.
+- **Versioni**: un file aggiornato si carica come nuova versione della stessa fonte. Diventa "in uso" solo
+  dopo un'elaborazione riuscita: se fallisce, resta in uso la precedente. Una sola versione in uso per fonte;
+  lo storico è conservato.
+- **Deduplicazione**: lo stesso file (SHA-256) non può esistere due volte; il caricamento viene rifiutato
+  indicando fonte e versione esistenti.
+- **Fonte utilizzabile** = attiva, versione in uso elaborata, in vigore (date), e — se interna — validata.
+- **Disattivazione** invece di cancellazione per le fonti obsolete; la cancellazione rimuove file e record,
+  ma il registro di audit conserva l'operazione con i checksum.
+- **Impronta KB** (`kb_fingerprint`): hash deterministico delle fonti utilizzabili (id, versione, checksum);
+  le analisi la registreranno per sapere esattamente quale Knowledge Base hanno usato.
+- **Stati**: `UPLOADED → PARSING → PARSED` (poi `INDEXING → INDEXED` in Fase 4), `FAILED`, `OCR_REQUIRED`,
+  `DISABLED`.
+- **Audit**: caricamenti, rifiuti (duplicati, file non validi), elaborazioni (parser, versione, durata,
+  esito), promozioni di versione, modifiche dei metadati, attivazioni/disattivazioni, cancellazioni.
+
+### Interfaccia e API
+
+Pagine: **Knowledge Base** (elenco, stato, riepilogo), **Aggiungi fonte**, **Dettaglio fonte** (metadati
+modificabili, versioni, nuova versione, rielaborazione, disattivazione, eliminazione, contenuto estratto con
+citazioni, registro attività).
+
+| Metodo | Endpoint | |
+|---|---|---|
+| GET | `/api/kb/documents` | elenco fonti (`?active=true/false`) |
+| POST | `/api/kb/documents` | nuova fonte (multipart: `file` + `metadata` JSON) |
+| GET/PATCH/DELETE | `/api/kb/documents/{document_id}` | dettaglio / metadati e attivazione / eliminazione |
+| POST | `/api/kb/documents/{document_id}/versions` | nuova versione (multipart) |
+| GET | `/api/kb/documents/{document_id}/events` | registro di audit della fonte |
+| GET/PATCH | `/api/kb/versions/{version_id}` | versione / date e note |
+| POST | `/api/kb/versions/{version_id}/parse` | rielaborazione |
+| GET | `/api/kb/versions/{version_id}/content` | contenuto estratto con citazioni (paginato) |
+| GET | `/api/kb/stats` | riepilogo e impronta KB |
+
+Indicizzazione (`POST /api/kb/documents/{id}/index`, `POST /api/kb/reindex`) e `scripts/rebuild_index.py`
+arrivano in Fase 4.
 
 ## Troubleshooting
 
@@ -210,4 +273,6 @@ L'ingestione (chunking → embedding → Qdrant) arriverà nelle Fasi 3–4 tram
 | Frontend: "Backend non raggiungibile" | Backend non avviato su :8000 (`make backend`). |
 | Porta 5173/8000 occupata | Chiudere l'altro processo (`lsof -i :8000`) o cambiare porta (`API_PORT`, `VITE_BACKEND_URL`). |
 | Risposte LLM lente / swap | Chiudere altre app pesanti; ridurre `LLM_NUM_CTX`; evitare altri modelli caricati (`ollama ps`, `ollama stop <modello>`). |
-| `Database reachable; migrations not applied yet` | Normale in Fase 1 (nessuna tabella ancora). Dalla Fase 3: `make migrate`. |
+| `Database reachable; migrations not applied yet` | Applicare le migrazioni: `make migrate`. |
+| Fonte in `FAILED` / `OCR_REQUIRED` | Leggere il messaggio nella pagina della fonte; per le scansioni serve un PDF con testo. Dopo la correzione: "Rielabora" o nuova versione. |
+| Caricamento rifiutato `DUPLICATE_DOCUMENT` | Il file è già presente: il messaggio indica fonte e versione. |

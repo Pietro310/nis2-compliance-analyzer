@@ -5,6 +5,7 @@ from the file's bytes and must agree with the extension.
 
 Rejected up-front:
   * encrypted / password-protected Office files (OOXML inside an OLE container)
+    and password-protected or structurally broken PDFs
   * legacy binary Office formats (.doc/.xls) and macro-enabled packages
   * ZIP bombs (excessive uncompressed size or compression ratio)
   * binary content declared as .txt/.md
@@ -94,6 +95,25 @@ def _sniff_ole(head: bytes, path: Path) -> None:
     )
 
 
+def _check_pdf_structure(path: Path) -> None:
+    """Minimal structural validation: the PDF opens, is not password-protected, has pages."""
+    import pymupdf  # local import: detection stays cheap for non-PDF files
+
+    try:
+        doc = pymupdf.open(path)
+    except Exception as exc:
+        raise UnsupportedFileError("PDF danneggiato o non valido.") from exc
+    try:
+        if doc.needs_pass:
+            raise PasswordProtectedError(
+                "Il PDF è protetto da password. Rimuovere la protezione e ricaricarlo."
+            )
+        if doc.page_count == 0:
+            raise UnsupportedFileError("Il PDF non contiene pagine.")
+    finally:
+        doc.close()
+
+
 def _looks_like_text(sample: bytes) -> bool:
     if b"\x00" in sample:
         return False
@@ -132,6 +152,8 @@ def detect_file(path: Path, filename: str | None = None) -> DetectedFile:
         _sniff_ole(head, path)
     if b"%PDF-" in head[:1024]:
         actual, detail = SourceFormat.PDF, "PDF"
+        if declared is SourceFormat.PDF:
+            _check_pdf_structure(path)
     elif head.startswith(_ZIP_MAGIC):
         actual, detail = _sniff_zip(path)
     elif _looks_like_text(head):

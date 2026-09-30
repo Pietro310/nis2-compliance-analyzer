@@ -7,9 +7,11 @@ to PostgreSQL is a matter of changing DATABASE_URL.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, event, text
+from fastapi import Depends
+from sqlalchemy import DateTime, Dialect, Engine, TypeDecorator, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -17,6 +19,28 @@ from app.core.config import get_settings
 
 class Base(DeclarativeBase):
     """Declarative base for all ORM models (imported by Alembic)."""
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Timezone-aware UTC datetimes on every backend.
+
+    SQLite does not store time zones and returns naive values: they are
+    normalised to UTC on write and re-labelled as UTC on read, so the API
+    always emits ISO timestamps with an explicit offset.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is not None and value.tzinfo is not None:
+            value = value.astimezone(UTC)
+        return value
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value
 
 
 def _is_sqlite(url: str) -> bool:
@@ -48,13 +72,13 @@ def get_engine() -> Engine:
 
 
 @lru_cache
-def _session_factory() -> sessionmaker[Session]:
+def get_session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_engine(), autoflush=False, expire_on_commit=False)
 
 
-def get_db() -> Iterator[Session]:
+def get_db(factory: sessionmaker[Session] = Depends(get_session_factory)) -> Iterator[Session]:  # noqa: B008
     """FastAPI dependency yielding a session per request."""
-    session = _session_factory()()
+    session = factory()
     try:
         yield session
     finally:

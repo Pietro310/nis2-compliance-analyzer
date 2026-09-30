@@ -160,3 +160,15 @@ def test_location_labels():
     assert xl.label() == 'Foglio "Access Control", cella B12'
     dx = Location(format=SourceFormat.DOCX, section_path=["4.2 Accessi"], paragraph_in_section=3)
     assert dx.label() == "sezione «4.2 Accessi» / paragrafo 3"
+
+
+def test_password_protected_pdf_rejected_at_detection(encrypted_pdf):
+    with pytest.raises(PasswordProtectedError):
+        detect_file(encrypted_pdf)
+
+
+def test_broken_pdf_rejected(tmp_path):
+    p = tmp_path / "rotto.pdf"
+    p.write_bytes(b"%PDF-1.7\n garbage without objects")
+    with pytest.raises(UnsupportedFileError):
+        detect_file(p)

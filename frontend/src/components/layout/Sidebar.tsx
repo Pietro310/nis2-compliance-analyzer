@@ -8,7 +8,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { label: "Dashboard", to: "/" },
-  { label: "Knowledge Base", phase: 3 },
+  { label: "Knowledge Base", to: "/kb" },
   { label: "Nuova analisi", phase: 7 },
   { label: "Analisi in corso", phase: 7 },
   { label: "Storico analisi", phase: 10 },
@@ -25,7 +25,7 @@ export function Sidebar() {
       <nav className="sidebar__nav" aria-label="Navigazione principale">
         {NAV.map((item) =>
           item.to ? (
-            <NavLink key={item.label} to={item.to} end
+            <NavLink key={item.label} to={item.to} end={item.to === "/"}
               className={({ isActive }) => `nav-item${isActive ? " nav-item--active" : ""}`}>
               {item.label}
             </NavLink>

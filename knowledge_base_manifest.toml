@@ -1,0 +1,189 @@
+# Knowledge Base manifest: metadata of the regulatory sources in ./knowledge-base
+#
+#   backend/.venv/bin/python scripts/ingest_kb.py            # import / update
+#   backend/.venv/bin/python scripts/ingest_kb.py --dry-run  # show the plan only
+#
+# Every value below was taken from the documents themselves (cover page, version
+# table, signature, articles) or from the file properties, as noted. Unknown
+# values are left out on purpose: nothing is invented.
+#
+# Controlled values:
+#   source_type     legislation | authority_act | technical_specification | guideline | faq |
+#                   standard | template | internal_mapping | other
+#   authority_level authoritative (binding text) | official (official, non-binding or derived
+#                   format) | internal (valid only after human validation) | reference
+#   entity_types    essenziale | importante   (empty = applies to both)
+#
+# Re-running the script is safe: files already imported (same SHA-256) are skipped;
+# a changed file with a new `version` is imported as a new version of the source.
+
+source_dir = "knowledge-base"
+
+# --------------------------------------------------------------------------------
+# Determinazione ACN – binding act. Annexes 1-4 below are its annexes.
+# Signed 18.12.2025 (digital signature on p. 5); art. 9 c. 3: applies from 15.01.2026;
+# art. 9 c. 1: replaces determinazione ACN n. 164179 of 14.04.2025.
+[[source]]
+file = "DetACN_Obblighi_2511.v3_signed.pdf"
+document_id = "ACN-DET-SPECIFICHE-BASE"
+title = "Determinazione ACN – modalità e specifiche di base per gli obblighi degli artt. 23, 24, 25, 29 e 32 del d.lgs. 138/2024"
+version = "2025-12-18"
+issuer = "ACN"
+source_type = "authority_act"
+document_type = "determination"
+authority_level = "authoritative"
+entity_types = ["essenziale", "importante"]
+publication_date = "2025-12-18"
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "d.lgs. 138/2024", "specifiche di base"]
+notes = "Sostituisce la determinazione ACN n. 164179 del 14 aprile 2025 (art. 9, comma 1)."
+
+[[source]]
+file = "Allegato-1-importanti.pdf"
+document_id = "ACN-DET-ALL1-MISURE-IMPORTANTI"
+title = "Allegato 1 – Misure di sicurezza di base per i soggetti importanti"
+version = "2025-12-18"
+issuer = "ACN"
+source_type = "technical_specification"
+document_type = "security_measures"
+authority_level = "authoritative"
+entity_types = ["importante"]
+publication_date = "2025-12-18"
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "misure di sicurezza", "soggetti importanti"]
+notes = "Allegato 1 alla determinazione ACN-DET-SPECIFICHE-BASE."
+
+[[source]]
+file = "Allegato-2-essenziali .pdf"
+document_id = "ACN-DET-ALL2-MISURE-ESSENZIALI"
+title = "Allegato 2 – Misure di sicurezza di base per i soggetti essenziali"
+version = "2025-12-18"
+issuer = "ACN"
+source_type = "technical_specification"
+document_type = "security_measures"
+authority_level = "authoritative"
+entity_types = ["essenziale"]
+publication_date = "2025-12-18"
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "misure di sicurezza", "soggetti essenziali"]
+notes = "Allegato 2 alla determinazione ACN-DET-SPECIFICHE-BASE."
+
+[[source]]
+file = "Allegato-3-importanti.pdf"
+document_id = "ACN-DET-ALL3-INCIDENTI-IMPORTANTI"
+title = "Allegato 3 – Incidenti significativi di base per i soggetti importanti"
+version = "2025-12-18"
+issuer = "ACN"
+source_type = "technical_specification"
+document_type = "significant_incidents"
+authority_level = "authoritative"
+entity_types = ["importante"]
+publication_date = "2025-12-18"
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "incidenti significativi", "soggetti importanti"]
+notes = "Allegato 3 alla determinazione ACN-DET-SPECIFICHE-BASE."
+
+[[source]]
+file = "Allegato-4-essenziali.pdf"
+document_id = "ACN-DET-ALL4-INCIDENTI-ESSENZIALI"
+title = "Allegato 4 – Incidenti significativi di base per i soggetti essenziali"
+version = "2025-12-18"
+issuer = "ACN"
+source_type = "technical_specification"
+document_type = "significant_incidents"
+authority_level = "authoritative"
+entity_types = ["essenziale"]
+publication_date = "2025-12-18"
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "incidenti significativi", "soggetti essenziali"]
+notes = "Allegato 4 alla determinazione ACN-DET-SPECIFICHE-BASE."
+
+# --------------------------------------------------------------------------------
+# ACN workbooks: same measures/incidents as annexes 1-4 in structured form.
+# Official but a derived format: legal citations point to the PDF annexes; these
+# are the structured basis for the Requirements Catalog (Phase 6).
+# Version = file modification date (22.12.2025), no version is printed in the files.
+[[source]]
+file = "Modalita e specifiche di base NIS soggetti importanti.xlsx"
+document_id = "ACN-SPECIFICHE-IMPORTANTI-XLSX"
+title = "Modalità e specifiche di base NIS – soggetti importanti (formato XLSX)"
+version = "2025-12-22"
+issuer = "ACN"
+source_type = "technical_specification"
+document_type = "security_measures_dataset"
+authority_level = "official"
+entity_types = ["importante"]
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "misure di sicurezza", "incidenti significativi", "soggetti importanti"]
+notes = "Versione = data di modifica del file. Contenuto corrispondente agli Allegati 1 e 3 (verificato: 37 misure / 87 punti)."
+
+[[source]]
+file = "Modalita e specifiche di base NIS soggetti essenziali.xlsx"
+document_id = "ACN-SPECIFICHE-ESSENZIALI-XLSX"
+title = "Modalità e specifiche di base NIS – soggetti essenziali (formato XLSX)"
+version = "2025-12-22"
+issuer = "ACN"
+source_type = "technical_specification"
+document_type = "security_measures_dataset"
+authority_level = "official"
+entity_types = ["essenziale"]
+effective_date = "2026-01-15"
+tags = ["NIS2", "ACN", "misure di sicurezza", "incidenti significativi", "soggetti essenziali"]
+notes = "Versione = data di modifica del file. Contenuto corrispondente agli Allegati 2 e 4 (verificato: 43 misure / 116 punti)."
+
+# --------------------------------------------------------------------------------
+# ACN guidelines (version tables on p. 2 of each document).
+[[source]]
+file = "Guida alla lettura Specifiche di base.pdf"
+document_id = "ACN-LG-GUIDA-LETTURA-SPECIFICHE"
+title = "Linee Guida NIS – Specifiche di base: Guida alla lettura"
+version = "2.1"
+issuer = "ACN"
+source_type = "guideline"
+document_type = "guideline"
+authority_level = "official"
+entity_types = []
+publication_date = "2026-04"
+tags = ["NIS2", "ACN", "linee guida", "specifiche di base"]
+
+[[source]]
+file = "Definizione del processo di gestione degli incidenti di sicurezza informatica.pdf"
+document_id = "ACN-LG-GESTIONE-INCIDENTI"
+title = "Linee Guida NIS – Definizione del processo di gestione degli incidenti di sicurezza informatica"
+version = "1.1"
+issuer = "ACN"
+source_type = "guideline"
+document_type = "guideline"
+authority_level = "official"
+entity_types = []
+publication_date = "2026-04"
+tags = ["NIS2", "ACN", "linee guida", "gestione incidenti"]
+
+# --------------------------------------------------------------------------------
+# Internal mapping (generated file, not an ACN publication). Usable as a normative
+# reference only after human validation; the personal migration sheet is excluded
+# from indexing.
+[[source]]
+file = "Catalogo_documenti_NIS2.xlsx"
+document_id = "INT-CATALOGO-DOCUMENTI-NIS2"
+title = "Catalogo documenti NIS2 (mapping interno requisiti → documenti)"
+version = "2026-09-29"
+issuer = "Interno"
+source_type = "internal_mapping"
+document_type = "document_catalog"
+authority_level = "internal"
+human_validated = false
+entity_types = []
+index_exclusions = ["Migrazione tue categorie"]
+tags = ["NIS2", "mapping interno", "catalogo documenti"]
+notes = "Mapping interno da validare. Versione = data di creazione del file."
+
+# --------------------------------------------------------------------------------
+# Files present in ./knowledge-base but deliberately NOT imported.
+[[exclude]]
+file = "Modalita_e_specifiche_di_base_NIS_soggetti_essenziali-globsit.xlsx"
+reason = "Copia di lavoro delle specifiche ACN (soggetti essenziali) con colonne di autovalutazione Stato/Gap/Azione: duplicherebbe i requisiti ufficiali e non è una fonte normativa."
+
+[[exclude]]
+file = "Modalita_e_specifiche_di_base_NIS_soggetti_importanti-globsit.xlsx"
+reason = "Copia di lavoro delle specifiche ACN (soggetti importanti) con colonne di autovalutazione Stato/Gap/Azione: duplicherebbe i requisiti ufficiali e non è una fonte normativa."

@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     # --- Limits / concurrency ------------------------------------------------
     max_upload_size_mb: int = 50
     max_concurrent_llm_jobs: int = 1
+    # Worker threads for light background jobs (parsing). LLM work has its own limit.
+    kb_parse_workers: int = 2
 
     # --- RAG / chunking ------------------------------------------------------
     rag_semantic_top_k: int = 12
