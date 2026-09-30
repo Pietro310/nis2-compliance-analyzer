@@ -123,7 +123,10 @@ class KnowledgeVersion(Base):
     table_count: Mapped[int | None] = mapped_column(Integer)
     warnings: Mapped[list[str]] = mapped_column(JSON, default=list)
     processed_filename: Mapped[str | None] = mapped_column(String(80))
-    chunk_count: Mapped[int | None] = mapped_column(Integer)  # Phase 4
+    chunk_count: Mapped[int | None] = mapped_column(Integer)
+    chunker_version: Mapped[str | None] = mapped_column(String(20))
+    # Index the vectors of this version live in (None = not in the vector index).
+    vector_index_id: Mapped[int | None] = mapped_column(Integer)
 
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # ingested_at
     parsed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

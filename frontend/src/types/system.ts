@@ -2,7 +2,7 @@
 
 export type ComponentState = "ok" | "error";
 export type ModelState = "available" | "not_installed" | "unknown";
-export type KnowledgeBaseState = "ready" | "not_configured" | "unknown";
+export type KnowledgeBaseState = "ready" | "not_configured" | "stale" | "unknown";
 export type OverallState = "ok" | "degraded" | "down";
 
 export interface ComponentDetail {

@@ -12,7 +12,9 @@ from app.core.dependencies import get_kb_service
 from app.core.errors import ValidationFailedError
 from app.schemas.knowledge import (
     AuditEventOut,
+    ChunksPage,
     ExtractedContent,
+    IndexStatusOut,
     KnowledgeSourceCreate,
     KnowledgeSourceDetail,
     KnowledgeSourceOut,
@@ -119,3 +121,29 @@ def version_content(
 @router.get("/stats", response_model=KnowledgeStats)
 def stats(service: Service) -> KnowledgeStats:
     return service.stats()
+
+
+@router.get("/versions/{version_id}/chunks", response_model=ChunksPage)
+def version_chunks(
+    service: Service,
+    version_id: str,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ChunksPage:
+    return service.chunks(version_id, offset=offset, limit=limit)
+
+
+@router.post("/documents/{document_id}/index", response_model=KnowledgeSourceDetail, status_code=202)
+def index_document(service: Service, document_id: str) -> KnowledgeSourceDetail:
+    return service.index_source(document_id)
+
+
+@router.get("/index", response_model=IndexStatusOut)
+def index_status(service: Service) -> IndexStatusOut:
+    return service.index_status()
+
+
+@router.post("/reindex", response_model=IndexStatusOut, status_code=202)
+def rebuild_index(service: Service) -> IndexStatusOut:
+    """Rebuild Knowledge Base Index: new collection with the configured embedding model, atomic swap."""
+    return service.rebuild_index()

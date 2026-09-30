@@ -9,12 +9,15 @@ from app.core.dependencies import get_system_status_service
 from app.core.errors import QdrantUnavailableError
 from app.main import app
 from app.services.llm.ollama_client import OllamaClient
-from app.services.rag.vector_store import CollectionInfo, VectorStore
+from app.services.rag.vector_store import CollectionInfo, QdrantVectorStore
 from app.services.system.status import SystemStatusService
 
 
-class FakeVectorStore(VectorStore):
+class FakeVectorStore(QdrantVectorStore):
+    """In-memory Qdrant with controllable health/collection state."""
+
     def __init__(self, up=True, points=0):
+        super().__init__(location=":memory:")
         self.up, self.points = up, points
 
     def health(self):

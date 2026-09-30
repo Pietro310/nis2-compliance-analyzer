@@ -13,7 +13,9 @@ export function KnowledgeBaseNotice({ stats }: { stats: KnowledgeStats | null })
           caricare le fonti normative — <Link to="/kb/new">Aggiungi fonte</Link>
           {registered > 0 && ` (${registered} registrate, ${stats?.sources_usable ?? 0} utilizzabili)`};
         </li>
-        <li>indicizzarle (disponibile dalla Fase 4);</li>
+        <li className={(stats?.total_chunks ?? 0) > 0 ? "done" : ""}>
+          indicizzarle (automatico dopo il caricamento; "Ricostruisci indice" nella pagina Knowledge Base);
+        </li>
         <li>verificare lo stato dell'indicizzazione nella pagina <Link to="/kb">Knowledge Base</Link>;</li>
         <li>avviare l'analisi di un documento aziendale.</li>
       </ol>

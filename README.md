@@ -16,7 +16,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 1 | Scaffold, configurazione, Qdrant, FastAPI, React, health check | ✅ completata |
 | 2 | Document parsers (PDF, DOCX, XLSX, TXT, MD) | ✅ completata |
 | 3 | Knowledge Base + schema DB metadata | ✅ completata |
-| 4 | Chunking + embedding + ingestione Qdrant | da fare |
+| 4 | Chunking + embedding + ingestione Qdrant | ✅ completata |
 | 5 | Retrieval ibrido + debug retrieval | da fare |
 | 6 | Catalogo requisiti | da fare |
 | 7 | Analisi documento aziendale | da fare |
@@ -136,7 +136,7 @@ make lint               # ruff + typecheck TypeScript
 │   │   ├── services/
 │   │   │   ├── llm/          # OllamaClient (unico punto di accesso HTTP a Ollama) + LLMProvider
 │   │   │   ├── embeddings/   # EmbeddingProvider + OllamaEmbeddingProvider
-│   │   │   ├── rag/          # VectorStore + QdrantVectorStore (retrieval: Fase 5)
+│   │   │   ├── rag/          # chunker, indexer (embedding + Qdrant + rebuild), VectorStore
 │   │   │   ├── parsers/      # DocumentParser + PDF/DOCX/XLSX/TXT/MD, detection, OCR interface
 │   │   │   ├── knowledge/    # Knowledge Base: servizio, pipeline di elaborazione, storage file
 │   │   │   ├── system/       # health/readiness
@@ -151,7 +151,7 @@ make lint               # ruff + typecheck TypeScript
 ├── data/{knowledge_base,uploads,processed,reports,temp}/   # dati runtime (esclusi da git)
 ├── qdrant_storage/           # persistenza Qdrant (esclusa da git)
 ├── knowledge-base/           # cartella sorgente delle fonti fornite dall'utente (esclusa da git)
-├── scripts/{verify_environment,inspect_document,ingest_kb}.py
+├── scripts/{verify_environment,inspect_document,ingest_kb,rebuild_index}.py
 ├── knowledge_base_manifest.toml   # metadati delle fonti della Knowledge Base
 ├── docs/architecture.md
 ├── docker-compose.yml
@@ -208,7 +208,7 @@ dalle proprietà del file; ciò che non è noto è lasciato vuoto.
 
 ```bash
 make kb-plan     # mostra cosa verrebbe importato (nessuna modifica)
-make kb-ingest   # importa / aggiorna (idempotente: i file già presenti vengono saltati)
+make kb-ingest   # importa / aggiorna e indicizza (idempotente: i file già presenti vengono saltati)
 ```
 
 Decisioni sulle fonti fornite:
@@ -232,13 +232,12 @@ Decisioni sulle fonti fornite:
   lo storico è conservato.
 - **Deduplicazione**: lo stesso file (SHA-256) non può esistere due volte; il caricamento viene rifiutato
   indicando fonte e versione esistenti.
-- **Fonte utilizzabile** = attiva, versione in uso elaborata, in vigore (date), e — se interna — validata.
+- **Fonte utilizzabile** = attiva, versione in uso indicizzata, in vigore (date), e — se interna — validata.
 - **Disattivazione** invece di cancellazione per le fonti obsolete; la cancellazione rimuove file e record,
   ma il registro di audit conserva l'operazione con i checksum.
 - **Impronta KB** (`kb_fingerprint`): hash deterministico delle fonti utilizzabili (id, versione, checksum);
   le analisi la registreranno per sapere esattamente quale Knowledge Base hanno usato.
-- **Stati**: `UPLOADED → PARSING → PARSED` (poi `INDEXING → INDEXED` in Fase 4), `FAILED`, `OCR_REQUIRED`,
-  `DISABLED`.
+- **Stati**: `UPLOADED → PARSING → PARSED → INDEXING → INDEXED`, `FAILED`, `OCR_REQUIRED`, `DISABLED`.
 - **Audit**: caricamenti, rifiuti (duplicati, file non validi), elaborazioni (parser, versione, durata,
   esito), promozioni di versione, modifiche dei metadati, attivazioni/disattivazioni, cancellazioni.
 
@@ -260,8 +259,42 @@ citazioni, registro attività).
 | GET | `/api/kb/versions/{version_id}/content` | contenuto estratto con citazioni (paginato) |
 | GET | `/api/kb/stats` | riepilogo e impronta KB |
 
-Indicizzazione (`POST /api/kb/documents/{id}/index`, `POST /api/kb/reindex`) e `scripts/rebuild_index.py`
-arrivano in Fase 4.
+| POST | `/api/kb/documents/{document_id}/index` | re-indicizzazione della fonte |
+| GET | `/api/kb/versions/{version_id}/chunks` | come la versione è stata suddivisa (chunk, citazioni, requisiti) |
+| GET | `/api/kb/index` | stato dell'indice vettoriale (modello, dimensione, vettori, da ricostruire) |
+| POST | `/api/kb/reindex` | Rebuild Knowledge Base Index |
+
+## Indicizzazione (Fase 4)
+
+Dopo il parsing ogni versione viene automaticamente suddivisa in chunk, trasformata in embedding
+(`qwen3-embedding:0.6b` via Ollama) e salvata in Qdrant; diventa "in uso" solo a indicizzazione riuscita.
+
+**Chunking strutturale** (`backend/app/services/rag/chunker.py`):
+- unità = sezione del documento; una sezione che sta nel limite (`CHUNK_MAX_TOKENS`, 900) non viene mai divisa;
+- sezioni grandi: finestre di ~`CHUNK_TARGET_TOKENS` (750) ai confini dei blocchi, sovrapposizione
+  ~`CHUNK_OVERLAP_TOKENS` (100), breadcrumb ripetuto in ogni chunk; tabelle divise solo tra righe;
+- fogli XLSX: righe raggruppate per codice (tutti i punti di una misura in un chunk), celle comuni scritte una volta;
+- ogni chunk ha intestazione di contesto (fonte, versione, breadcrumb) incorporata nell'embedding, citazione
+  (pagine / celle / righe), `requirement_id` **solo se ricavato dalla struttura** (titolo di sezione o colonna
+  codice), famiglia (es. `GV.OC`), identificativi citati nel testo;
+- i token sono stimati (caratteri / `CHARS_PER_TOKEN` = 3,0, tarato sul tokenizer reale: mediana 3,4, minimo 2,3);
+  gli embedding usano `truncate=false`, quindi un testo troppo lungo è un errore esplicito, mai un troncamento.
+
+**Indice vettoriale** (§45): l'app usa l'alias `nis2_knowledge_base`, dietro cui c'è una collection versionata
+(`nis2_knowledge_base__vN`) registrata con modello e dimensione **misurata**. In Qdrant stanno solo le versioni in
+uso; il testo di tutti i chunk resta in SQLite (`kb_chunks`). Metadati modificati (attiva, applicabilità,
+autorevolezza, validazione, date) vengono propagati subito ai vettori.
+
+**Rebuild** (`make kb-reindex` o "Ricostruisci indice"): costruisce una nuova collection in parallelo e sposta
+l'alias in modo atomico; se qualcosa fallisce l'indice precedente resta in uso. Se `EMBEDDING_MODEL` cambia,
+l'indice risulta **da ricostruire** (bloccante: le nuove fonti restano in attesa, mai vettori di modelli diversi
+nello stesso indice); se cambia solo il chunker, la ricostruzione è **consigliata** ma non bloccante.
+Gli embedding sono in cache per SHA-256 del testo: un rebuild con lo stesso modello ricalcola solo i chunk cambiati.
+
+```bash
+make kb-index-status   # indice attivo, modello, dimensione, vettori
+make kb-reindex        # rielabora le versioni fatte con un parser più vecchio e ricostruisce l'indice
+```
 
 ## Troubleshooting
 
@@ -274,5 +307,7 @@ arrivano in Fase 4.
 | Porta 5173/8000 occupata | Chiudere l'altro processo (`lsof -i :8000`) o cambiare porta (`API_PORT`, `VITE_BACKEND_URL`). |
 | Risposte LLM lente / swap | Chiudere altre app pesanti; ridurre `LLM_NUM_CTX`; evitare altri modelli caricati (`ollama ps`, `ollama stop <modello>`). |
 | `Database reachable; migrations not applied yet` | Applicare le migrazioni: `make migrate`. |
+| Fonte in `FAILED` con "Indicizzazione non riuscita" | Ollama o Qdrant non raggiungibili al momento dell'indicizzazione: avviarli e premere "Indicizza". |
+| Indice "da ricostruire" | È cambiato `EMBEDDING_MODEL`: `make kb-reindex` o "Ricostruisci indice". |
 | Fonte in `FAILED` / `OCR_REQUIRED` | Leggere il messaggio nella pagina della fonte; per le scansioni serve un PDF con testo. Dopo la correzione: "Rielabora" o nuova versione. |
 | Caricamento rifiutato `DUPLICATE_DOCUMENT` | Il file è già presente: il messaggio indica fonte e versione. |

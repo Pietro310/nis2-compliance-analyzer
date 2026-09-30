@@ -6,12 +6,12 @@ export function KbSummary({ stats }: { stats: KnowledgeStats }) {
     + (stats.sources_by_status.INDEXING ?? 0);
   const items = [
     { label: "Fonti registrate", value: stats.sources_total },
-    { label: "Utilizzabili", value: stats.sources_usable, hint: "attive, elaborate, in vigore, validate" },
+    { label: "Utilizzabili", value: stats.sources_usable, hint: "attive, indicizzate, in vigore, validate" },
     { label: "In elaborazione", value: processing },
     { label: "Da verificare", value: stats.sources_needing_attention, hint: "errori o OCR necessario",
       warn: stats.sources_needing_attention > 0 },
     { label: "Blocchi estratti", value: stats.total_blocks },
-    { label: "Chunk indicizzati", value: stats.total_chunks, hint: "indicizzazione: Fase 4" },
+    { label: "Chunk indicizzati", value: stats.total_chunks, hint: "chunk delle fonti utilizzabili" },
   ];
   return (
     <div className="summary">

@@ -48,8 +48,9 @@ _LIST_MARKER = re.compile(
     r"|\(?[a-zA-Z]\)|\(?(?:i|ii|iii|iv|v|vi|vii|viii|ix|x)\)"  # a)  (iv)
     r"|\d{1,2}[.)])\s+"  # 1.  2)
 )
+# "ALLEGATO 1", "Appendice A", "Capo II", and the bare word ("Appendice") used as a title.
 _STRUCTURAL = re.compile(
-    r"^(?:allegato|appendice|capo|titolo|parte|annex|annesso|sezione)\s+[A-Z0-9IVX]+\b", re.I
+    r"^(?:allegato|appendice|capo|titolo|parte|annex|annesso|sezione)(?:\s+[A-Z0-9IVX]+\b.*|\s*)$", re.I
 )
 _ARTICLE = re.compile(r"^(?:art\.|articolo)\s*\d+", re.I)
 

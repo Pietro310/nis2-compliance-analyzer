@@ -10,7 +10,9 @@ versioning, parsing, audit trail). Idempotent:
   * a new file for an existing source with an existing `version`   -> error (bump the version)
 Files present in the source folder but not listed in the manifest are reported.
 
-Indexing (chunks + embeddings) is added in Phase 4.
+Each imported version is parsed, chunked, embedded and indexed (requires
+Ollama and Qdrant); if indexing fails the version is left FAILED with the
+reason and can be retried with scripts/rebuild_index.py or from the UI.
 """
 
 from __future__ import annotations
@@ -24,15 +26,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.core.config import get_settings  # noqa: E402
 from app.core.database import check_database, get_engine, get_session_factory  # noqa: E402
-from app.core.dependencies import get_parser_registry  # noqa: E402
+from app.core.dependencies import build_kb_service  # noqa: E402
 from app.core.errors import AppError  # noqa: E402
 from app.schemas.knowledge import KnowledgeSourceCreate, VersionMetadata  # noqa: E402
 from app.services.jobs import InlineJobRunner  # noqa: E402
-from app.services.knowledge.pipeline import KnowledgeParsePipeline  # noqa: E402
-from app.services.knowledge.service import KnowledgeBaseService  # noqa: E402
-from app.services.knowledge.storage import FileStorage  # noqa: E402
 from app.services.parsers.detection import ALLOWED_MIME_TYPES, EXTENSION_FORMATS  # noqa: E402
 
 SUPPORTED = set(EXTENSION_FORMATS)
@@ -88,15 +86,13 @@ def main() -> int:
         return 2
 
     session_factory = get_session_factory()
-    settings = get_settings()
-    storage = FileStorage(settings)
-    pipeline = KnowledgeParsePipeline(session_factory, storage, get_parser_registry())
+    inline = InlineJobRunner()
 
     print(f"Fonte: {source_dir}\nManifest: {args.manifest.name} ({len(plan)} fonti, {len(excluded)} escluse)\n")
     counts = {"importate": 0, "nuove versioni": 0, "già presenti": 0, "errori": 0}
     for path, meta in plan:
         with session_factory() as session:
-            service = KnowledgeBaseService(session, settings, storage, InlineJobRunner(), pipeline)
+            service = build_kb_service(session, runner=inline, index_runner=inline)
             checksum = sha256(path)
             existing_file = service.repo.find_version_by_checksum(checksum)
             existing_doc = service.repo.get_document(meta.document_id) if meta.document_id else None
@@ -122,7 +118,9 @@ def main() -> int:
                 latest = result.latest_version
                 assert latest is not None
                 print(f"+ {label:<52} {latest.status}: {latest.block_count or 0} blocchi, "
-                      f"{latest.section_count or 0} sezioni, {len(latest.warnings)} avvisi")
+                      f"{latest.chunk_count or 0} chunk, {len(latest.warnings)} avvisi")
+                if latest.status_message:
+                    print(f"    {latest.status_message}")
                 for notice in result.notices:
                     print(f"    ! {notice}")
             except AppError as exc:

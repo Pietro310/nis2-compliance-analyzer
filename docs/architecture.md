@@ -131,3 +131,26 @@ upload ─► FileStorage.receive (stream su temp, limite dimensione, SHA-256)
 
 La coda è in-process: all'avvio le versioni rimaste `UPLOADED/PARSING` vengono rimesse in coda.
 Il test `tests/unit/test_migrations.py` verifica che le migrazioni producano esattamente lo schema dei modelli.
+
+## Indicizzazione (Fase 4)
+
+```
+PARSED ─► Chunker (struttura → chunk + citazioni + requirement_id) ─► cache embedding (modello, SHA-256)
+       ─► OllamaEmbeddingProvider (batch, truncate=false) ─► Qdrant upsert (collection fisica dietro l'alias)
+       ─► kb_chunks (SQLite) ─► INDEXED ─► promozione a versione corrente (vettori della precedente rimossi)
+```
+
+Tabelle (migrazione `9fad40eddf8c`): `vector_indexes` (registro collection: alias, versione, modello,
+dimensione misurata, chunker, stato BUILDING/ACTIVE/RETIRED/FAILED), `kb_chunks` (testo e payload di ogni
+chunk, anche delle versioni sostituite), `embedding_cache` (vettori float32 per modello + hash del testo).
+
+Payload Qdrant indicizzati per i filtri: `document_id`, `version_id`, `authority_level`, `authority_rank`,
+`active`, `usable_as_reference`, `document_type`, `source_type`, `entity_types`, `sectors`, `tags`,
+`requirement_id`, `requirement_family`, `identifiers`, `issuer`, `embedding_model`, `index_version`, `chunk_index`.
+
+I job di indicizzazione e rebuild girano su una coda dedicata a un solo worker (scritture Ollama/Qdrant
+serializzate). Il rebuild registra l'indice BUILDING in modo sincrono prima di rispondere, poi lavora in
+background; lo scambio dell'alias è un'unica richiesta atomica a Qdrant.
+
+Validazione sulle fonti reali: 504 chunk per 10 fonti; ogni misura degli Allegati 1/2 ha il proprio
+`requirement_id` (37/43); nessun chunk supera 900 token stimati; rebuild completo ~35 s a freddo, ~2 s con cache.

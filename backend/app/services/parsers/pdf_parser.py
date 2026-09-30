@@ -168,7 +168,7 @@ def _garbled_ratio(text: str) -> float:
 
 class PdfParser(DocumentParser):
     name = "pdf-pymupdf"
-    version = "1.0.0"
+    version = "1.0.1"  # 1.0.1: bare "Appendice"/"Allegato" titles recognised as structural headings
     format = SourceFormat.PDF
     extensions = (".pdf",)
 

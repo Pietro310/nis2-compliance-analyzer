@@ -20,6 +20,7 @@ class ModelState(StrEnum):
 class KnowledgeBaseState(StrEnum):
     READY = "ready"
     NOT_CONFIGURED = "not_configured"  # collection missing or empty
+    STALE = "stale"  # built with another embedding model / chunker: rebuild required
     UNKNOWN = "unknown"  # Qdrant unreachable: cannot tell
 
 

@@ -51,6 +51,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
                 model=self.model_name,
                 inputs=texts[i : i + batch],
                 keep_alive=self._settings.llm_keep_alive,
+                num_ctx=self._settings.embedding_num_ctx,
                 timeout_s=self._settings.embedding_request_timeout_s,
             )
             out.extend(vectors)

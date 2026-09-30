@@ -1,16 +1,15 @@
 """Knowledge Base ingestion pipeline (spec §10).
 
-    UPLOADED -> PARSING -> PARSED            (Phase 3: this module)
+    UPLOADED -> PARSING -> PARSED            (this module)
                         -> OCR_REQUIRED      (scanned PDF: nothing extracted, user informed)
                         -> FAILED            (error code + message stored, full trace in log)
-    PARSED   -> INDEXING -> INDEXED          (Phase 4: chunking + embedding + Qdrant)
+    PARSED   -> INDEXING -> INDEXED          (app.services.rag.indexer, chained via `on_parsed`)
 
 Each step persists its state before and after running, so a failure is
 always visible on the version and recorded in the audit trail.
 
-Promotion: a version becomes the *current* one of its source only after it
-has been processed successfully. Until then the previous current version
-stays in use. (From Phase 4 promotion will happen after indexing.)
+Promotion to *current* version happens only after successful indexing
+(see KnowledgeIndexer): until then the previous current version stays in use.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, ErrorCode
@@ -37,10 +35,17 @@ SessionFactory = Callable[[], Session]
 
 
 class KnowledgeParsePipeline:
-    def __init__(self, session_factory: SessionFactory, storage: FileStorage, registry: ParserRegistry) -> None:
+    def __init__(
+        self,
+        session_factory: SessionFactory,
+        storage: FileStorage,
+        registry: ParserRegistry,
+        on_parsed: Callable[[str], None] | None = None,
+    ) -> None:
         self._sessions = session_factory
         self._storage = storage
         self._registry = registry
+        self._on_parsed = on_parsed  # e.g. schedule indexing
 
     def run(self, version_id: str) -> None:
         with self._sessions() as session:
@@ -117,9 +122,10 @@ class KnowledgeParsePipeline:
             }
             record_event(session, AuditEventType.KB_PARSE_COMPLETED, entity_type="knowledge_version",
                          entity_id=version_id, details=details)
-            if version.status == KnowledgeStatus.PARSED.value:
-                self._promote(session, version)
+            parsed = version.status == KnowledgeStatus.PARSED.value
             session.commit()
+        if parsed and self._on_parsed is not None:
+            self._on_parsed(version_id)
 
     # ------------------------------------------------------------------ helpers
     def _fail(self, version_id: str, code: ErrorCode, message: str, started: float) -> None:
@@ -138,23 +144,3 @@ class KnowledgeParsePipeline:
             )
             session.commit()
         logger.warning("Parsing failed for version %s: %s %s", version_id, code, message)
-
-    @staticmethod
-    def _promote(session: Session, version: KnowledgeVersion) -> None:
-        if version.is_current:
-            return
-        previous = session.scalars(
-            select(KnowledgeVersion).where(
-                KnowledgeVersion.document_pk == version.document_pk,
-                KnowledgeVersion.is_current.is_(True),
-            )
-        ).first()
-        if previous is not None:
-            previous.is_current = False
-            session.flush()  # respect the "one current version" unique index
-        version.is_current = True
-        record_event(
-            session, AuditEventType.KB_VERSION_PROMOTED, entity_type="knowledge_version", entity_id=version.id,
-            details={"document_id": version.document.document_id, "version": version.version,
-                     "replaced_version": previous.version if previous else None},
-        )

@@ -80,6 +80,14 @@ class Settings(BaseSettings):
     rag_final_top_k: int = 6
     chunk_target_tokens: int = 750
     chunk_overlap_tokens: int = 100
+    chunk_max_tokens: int = 900  # hard ceiling for a chunk (a single block is split beyond it)
+    # Token estimate = characters / chars_per_token. Measured on the KB with the
+    # qwen3-embedding tokenizer: median 3.4, worst 2.3 (tables/codes); 3.0 is conservative.
+    chars_per_token: float = 3.0
+    # Context window for embedding requests; inputs longer than this make Ollama
+    # fail loudly (truncate=false) instead of silently truncating.
+    embedding_num_ctx: int = 4096
+    index_upsert_batch: int = 64
 
     # --- Health check ----------------------------------------------------------
     status_check_timeout_s: float = 3.0

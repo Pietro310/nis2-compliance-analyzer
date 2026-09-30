@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/common/ErrorNotice";
+import { IndexPanel } from "../components/kb/IndexPanel";
 import { KbSummary } from "../components/kb/KbSummary";
 import { KnowledgeTable } from "../components/kb/KnowledgeTable";
 import { useResource } from "../hooks/useResource";
@@ -23,6 +24,7 @@ export function KnowledgeBasePage() {
 
       {sources.error && <ErrorNotice error={sources.error} title="Impossibile caricare la Knowledge Base" />}
       {stats.data && <KbSummary stats={stats.data} />}
+      <IndexPanel onChange={() => void sources.refresh()} />
 
       {sources.data && sources.data.length === 0 && (
         <section className="notice notice--warning">

@@ -1,5 +1,5 @@
 import type {
-  AuditEvent, ExtractedContent, KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceDetail,
+  AuditEvent, ChunksPage, ExtractedContent, IndexStatus, KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceDetail,
   KnowledgeStats, KnowledgeVersion, SourceMetadataInput, VersionMetadataInput,
 } from "../types/knowledge";
 import { apiDelete, apiGet, apiPatch, apiPostForm, apiPostJson } from "./apiClient";
@@ -33,4 +33,10 @@ export const knowledgeService = {
     apiPatch<KnowledgeVersion>(`/kb/versions/${enc(versionId)}`, patch),
   reparse: (versionId: string) => apiPostJson<KnowledgeVersion>(`/kb/versions/${enc(versionId)}/parse`),
   remove: (documentId: string) => apiDelete(`/kb/documents/${enc(documentId)}`),
+
+  chunks: (versionId: string, offset: number, limit: number, signal?: AbortSignal) =>
+    apiGet<ChunksPage>(`/kb/versions/${enc(versionId)}/chunks?offset=${offset}&limit=${limit}`, signal),
+  index: (documentId: string) => apiPostJson<KnowledgeSourceDetail>(`/kb/documents/${enc(documentId)}/index`),
+  indexStatus: (signal?: AbortSignal) => apiGet<IndexStatus>("/kb/index", signal),
+  rebuildIndex: () => apiPostJson<IndexStatus>("/kb/reindex"),
 };

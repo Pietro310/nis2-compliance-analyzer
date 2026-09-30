@@ -152,3 +152,54 @@ export interface ExtractedContent {
 }
 
 export const PENDING_STATUSES: KnowledgeStatus[] = ["UPLOADED", "PARSING", "INDEXING"];
+
+export interface VectorIndexInfo {
+  collection_name: string;
+  index_version: number;
+  embedding_model: string;
+  embedding_dimension: number;
+  distance: string;
+  chunker_version: string;
+  status: string;
+  status_message: string | null;
+  chunk_count: number;
+  created_at: string;
+  activated_at: string | null;
+}
+
+export interface IndexStatus {
+  alias: string;
+  configured_embedding_model: string;
+  active: VectorIndexInfo | null;
+  building: VectorIndexInfo | null;
+  last_failed: VectorIndexInfo | null;
+  stale: boolean;
+  stale_reason: string | null;
+  outdated_reason: string | null;
+  points_count: number;
+  collection_exists: boolean;
+  qdrant_error: string | null;
+}
+
+export interface KbChunk {
+  chunk_id: string;
+  chunk_index: number;
+  text: string;
+  context_header: string;
+  token_estimate: number;
+  text_sha256: string;
+  citation: string;
+  section_path: string[];
+  requirement_id: string | null;
+  requirement_family: string | null;
+  identifiers: string[];
+  chunker_version: string;
+}
+
+export interface ChunksPage {
+  version_id: string;
+  total: number;
+  offset: number;
+  limit: number;
+  chunks: KbChunk[];
+}

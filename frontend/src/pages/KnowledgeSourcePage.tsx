@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ErrorNotice } from "../components/common/ErrorNotice";
 import { AuditTimeline } from "../components/kb/AuditTimeline";
+import { ChunksPanel } from "../components/kb/ChunksPanel";
 import { ExtractedContentPanel } from "../components/kb/ExtractedContentPanel";
 import { FileDropzone } from "../components/kb/FileDropzone";
 import { SourceMetadataFields } from "../components/kb/SourceMetadataFields";
@@ -35,6 +36,7 @@ export function KnowledgeSourcePage() {
   const [newFile, setNewFile] = useState<File | null>(null);
   const [newVersion, setNewVersion] = useState<VersionMetadataInput | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
+  const [view, setView] = useState<"content" | "chunks">("chunks");
 
   const d = detail.data;
   useEffect(() => {
@@ -89,6 +91,11 @@ export function KnowledgeSourcePage() {
           <p className="mono muted">{d.document_id} <StatusBadge status={d.status} /></p>
         </div>
         <div className="actions">
+          {d.versions.some((v) => ["PARSED", "INDEXED", "FAILED"].includes(v.status) && v.block_count != null)
+            && !d.versions.some((v) => PENDING_STATUSES.includes(v.status)) && (
+            <button className="button" disabled={busy} title="Rigenera chunk ed embedding della versione più recente"
+              onClick={() => void run(() => knowledgeService.index(d.document_id))}>Indicizza</button>
+          )}
           <button className="button" disabled={busy}
             onClick={() => void run(() => knowledgeService.update(d.document_id, { active: !d.active }))}>
             {d.active ? "Disattiva" : "Riattiva"}
@@ -159,9 +166,19 @@ export function KnowledgeSourcePage() {
 
       {selectedVersion && d.versions.some((v) => v.id === selectedVersion && v.block_count != null) && (
         <section className="card card--padded">
-          <h2>Contenuto estratto · v{d.versions.find((v) => v.id === selectedVersion)?.version}</h2>
-          <p className="muted">Esattamente ciò che il parser ha estratto, con la citazione di ogni blocco.</p>
-          <ExtractedContentPanel versionId={selectedVersion} />
+          <div className="card__title-row">
+            <h2>v{d.versions.find((v) => v.id === selectedVersion)?.version}</h2>
+            <div className="segmented">
+              <button className={view === "chunks" ? "active" : ""} onClick={() => setView("chunks")}>Chunk indicizzati</button>
+              <button className={view === "content" ? "active" : ""} onClick={() => setView("content")}>Contenuto estratto</button>
+            </div>
+          </div>
+          <p className="muted">
+            {view === "chunks"
+              ? "Come la fonte è stata suddivisa per l'indice: intestazione di contesto, testo, stima dei token, citazione e requisito."
+              : "Esattamente ciò che il parser ha estratto, con la citazione di ogni blocco."}
+          </p>
+          {view === "chunks" ? <ChunksPanel versionId={selectedVersion} /> : <ExtractedContentPanel versionId={selectedVersion} />}
         </section>
       )}
 

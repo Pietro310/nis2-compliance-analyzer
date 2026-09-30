@@ -13,6 +13,8 @@ addopts = "-m 'not integration'"
 filterwarnings = [
     # PyMuPDF's SWIG bindings on Python 3.13: harmless, upstream issue
     "ignore:builtin type .* has no __module__ attribute:DeprecationWarning",
+    # In-memory Qdrant (unit tests) ignores payload indexes; the real server uses them
+    "ignore:Payload indexes have no effect in the local Qdrant:UserWarning",
 ]
 
 [tool.ruff]

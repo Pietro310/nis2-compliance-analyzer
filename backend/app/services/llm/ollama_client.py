@@ -182,11 +182,16 @@ class OllamaClient:
         model: str,
         inputs: list[str],
         keep_alive: str | None = None,
+        num_ctx: int | None = None,
         timeout_s: float,
     ) -> list[list[float]]:
-        payload: dict[str, Any] = {"model": model, "input": inputs}
+        # truncate=false: an input longer than the context window is an ERROR,
+        # never silently truncated (a truncated chunk would be embedded wrongly).
+        payload: dict[str, Any] = {"model": model, "input": inputs, "truncate": False}
         if keep_alive is not None:
             payload["keep_alive"] = keep_alive
+        if num_ctx is not None:
+            payload["options"] = {"num_ctx": num_ctx}
         data = self._request("POST", "/api/embed", json=payload, timeout_s=timeout_s, model=model)
         embeddings = data.get("embeddings")
         if not isinstance(embeddings, list) or len(embeddings) != len(inputs):

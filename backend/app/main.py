@@ -47,8 +47,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     except Exception:  # noqa: BLE001 - e.g. migrations not applied yet; reported by /system/status
         logger.warning("Could not resume pending Knowledge Base jobs", exc_info=True)
     yield
-    if dependencies.get_job_runner.cache_info().currsize:
-        dependencies.get_job_runner().shutdown()
+    for runner in (dependencies.get_job_runner, dependencies.get_index_runner):
+        if runner.cache_info().currsize:
+            runner().shutdown()
     # Close long-lived HTTP clients if they were created.
     for factory in (dependencies.get_ollama_client, dependencies.get_vector_store):
         if factory.cache_info().currsize:

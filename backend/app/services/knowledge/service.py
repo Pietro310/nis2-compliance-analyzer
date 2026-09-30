@@ -21,6 +21,7 @@ import uuid
 from datetime import date
 from typing import BinaryIO
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -33,13 +34,17 @@ from app.core.errors import (
     UnsupportedFileError,
 )
 from app.models.enums import AuditEventType, AuthorityLevel, KnowledgeStatus
+from app.models.index import KnowledgeChunk, VectorIndex
 from app.models.knowledge import KnowledgeDocument, KnowledgeVersion, utcnow
 from app.repositories.knowledge import KnowledgeRepository
 from app.schemas.knowledge import (
     AuditEventOut,
+    ChunkOut,
+    ChunksPage,
     ExtractedBlock,
     ExtractedContent,
     ExtractedSection,
+    IndexStatusOut,
     KnowledgeSourceCreate,
     KnowledgeSourceDetail,
     KnowledgeSourceOut,
@@ -54,14 +59,19 @@ from app.services.jobs import JobRunner
 from app.services.knowledge.pipeline import KnowledgeParsePipeline
 from app.services.knowledge.storage import FileStorage, ReceivedFile
 from app.services.parsers.detection import DetectedFile, detect_file, mime_allowed
+from app.services.rag.indexer import KnowledgeIndexer
 
 logger = logging.getLogger(__name__)
 
 PROCESSED_STATES = {KnowledgeStatus.PARSED.value, KnowledgeStatus.INDEXED.value}
 REPARSABLE_STATES = {
-    KnowledgeStatus.UPLOADED.value, KnowledgeStatus.PARSED.value,
+    KnowledgeStatus.UPLOADED.value, KnowledgeStatus.PARSED.value, KnowledgeStatus.INDEXED.value,
     KnowledgeStatus.FAILED.value, KnowledgeStatus.OCR_REQUIRED.value,
 }
+BUSY_STATES = {KnowledgeStatus.UPLOADED.value, KnowledgeStatus.PARSING.value, KnowledgeStatus.INDEXING.value}
+# Document fields mirrored in the vector payload.
+PAYLOAD_FIELDS = {"title", "issuer", "source_type", "document_type", "authority_level", "entity_types", "sectors",
+                  "tags", "human_validated"}
 PENDING_STATES = [KnowledgeStatus.UPLOADED.value, KnowledgeStatus.PARSING.value]
 
 
@@ -79,6 +89,8 @@ class KnowledgeBaseService:
         storage: FileStorage,
         runner: JobRunner,
         pipeline: KnowledgeParsePipeline,
+        indexer: KnowledgeIndexer,
+        index_runner: JobRunner,
     ) -> None:
         self.session = session
         self.repo = KnowledgeRepository(session)
@@ -86,6 +98,8 @@ class KnowledgeBaseService:
         self.storage = storage
         self.runner = runner
         self.pipeline = pipeline
+        self.indexer = indexer
+        self.index_runner = index_runner
 
     # ================================================================ queries
     def list_sources(self, active: bool | None = None) -> list[KnowledgeSourceOut]:
@@ -256,7 +270,8 @@ class KnowledgeBaseService:
             doc.updated_at = utcnow()
             record_event(self.session, AuditEventType.KB_SOURCE_UPDATED, entity_type="knowledge_document",
                          entity_id=doc.document_id, details={"changes": diff})
-        if active is not None and active != doc.active:
+        active_changed = active is not None and active != doc.active
+        if active_changed:
             doc.active = active
             doc.updated_at = utcnow()
             record_event(
@@ -264,6 +279,12 @@ class KnowledgeBaseService:
                 AuditEventType.KB_SOURCE_ENABLED if active else AuditEventType.KB_SOURCE_DISABLED,
                 entity_type="knowledge_document", entity_id=doc.document_id, details={},
             )
+        if active_changed or PAYLOAD_FIELDS & diff.keys():
+            try:  # vectors must never disagree with the metadata: sync first, commit after
+                self.indexer.sync_document_payload(self.session, doc)
+            except BaseException:
+                self.session.rollback()
+                raise
         self.session.commit()
         return self.get_source(document_id)
 
@@ -290,6 +311,11 @@ class KnowledgeBaseService:
             record_event(self.session, AuditEventType.KB_VERSION_UPDATED, entity_type="knowledge_version",
                          entity_id=version.id,
                          details={"document_id": version.document.document_id, "changes": diff})
+            try:
+                self.indexer.sync_version_payload(self.session, version)
+            except BaseException:
+                self.session.rollback()
+                raise
         self.session.commit()
         return self._version_out(version)
 
@@ -312,6 +338,8 @@ class KnowledgeBaseService:
             "versions": [{"version": v.version, "checksum_sha256": v.checksum_sha256, "filename": v.filename}
                          for v in doc.versions],
         }
+        # Vectors first: if Qdrant is unreachable nothing is deleted (no orphan vectors).
+        self.indexer.remove_document(document_id)
         self.session.delete(doc)
         record_event(self.session, AuditEventType.KB_SOURCE_DELETED, entity_type="knowledge_document",
                      entity_id=document_id, details=details)
@@ -320,11 +348,109 @@ class KnowledgeBaseService:
             self.storage.delete_kb_file(stored)
             self.storage.delete_processed(processed)
 
+    def index_source(self, document_id: str) -> KnowledgeSourceDetail:
+        """(Re)index the latest processed version of a source."""
+        doc = self._require_document(document_id)
+        if any(v.status in BUSY_STATES for v in doc.versions):
+            raise InvalidStateError("La fonte ha già un'elaborazione in corso.")
+        candidate = next((v for v in doc.versions if v.processed_filename
+                          and v.status in (KnowledgeStatus.PARSED.value, KnowledgeStatus.INDEXED.value,
+                                           KnowledgeStatus.FAILED.value)), None)
+        if candidate is None:
+            raise InvalidStateError("Nessuna versione elaborata da indicizzare.")
+        state = self.indexer.state(self.session)
+        if state.stale:
+            raise InvalidStateError(state.stale_reason or "Indice da ricostruire.")
+        candidate.status = KnowledgeStatus.INDEXING.value
+        candidate.status_message = "In coda per l'indicizzazione."
+        self.session.commit()
+        self.index_runner.submit(f"kb-index:{candidate.id}", self.indexer.index_version, candidate.id)
+        self.session.expire_all()
+        return self.get_source(document_id)
+
+    def rebuild_index(self) -> IndexStatusOut:
+        state = self.indexer.state(self.session)
+        if state.building is not None:
+            raise InvalidStateError("Una ricostruzione dell'indice è già in corso.")
+        if self.repo.versions_in_states(sorted(BUSY_STATES)):
+            raise InvalidStateError("Attendere il termine delle elaborazioni in corso prima di ricostruire l'indice.")
+        index_id = self.indexer.begin_rebuild(self.session)  # visible as BUILDING before we return
+        self.index_runner.submit("kb-rebuild", self._rebuild_job, index_id)
+        self.session.expire_all()
+        return self.index_status()
+
+    def _rebuild_job(self, index_id: int) -> None:
+        try:
+            self.indexer.rebuild(index_id)
+        except AppError as exc:  # recorded in the index registry and audit trail
+            logger.warning("Rebuild failed: %s", exc.message)
+
+    def index_status(self) -> IndexStatusOut:
+        state = self.indexer.state(self.session)
+        info = None
+        try:
+            info = self.indexer.collection_info()
+        except AppError as exc:
+            qdrant_error = exc.message
+        else:
+            qdrant_error = None
+        last_failed = self.session.scalars(
+            select(VectorIndex).where(VectorIndex.alias == state.alias, VectorIndex.status == "FAILED")
+            .order_by(VectorIndex.id.desc())
+        ).first()
+        return IndexStatusOut(
+            alias=state.alias,
+            configured_embedding_model=state.configured_model,
+            active=self._index_out(state.active),
+            building=self._index_out(state.building),
+            last_failed=self._index_out(last_failed),
+            stale=state.stale,
+            stale_reason=state.stale_reason,
+            outdated_reason=state.outdated_reason,
+            points_count=info.points_count if info and info.exists else 0,
+            collection_exists=bool(info and info.exists),
+            qdrant_error=qdrant_error,
+        )
+
+    def chunks(self, version_id: str, *, offset: int = 0, limit: int = 50) -> ChunksPage:
+        self._require_version(version_id)
+        total = self.session.scalar(
+            select(func.count()).select_from(KnowledgeChunk).where(KnowledgeChunk.version_id == version_id)) or 0
+        rows = self.session.scalars(
+            select(KnowledgeChunk).where(KnowledgeChunk.version_id == version_id)
+            .order_by(KnowledgeChunk.chunk_index).offset(offset).limit(limit))
+        return ChunksPage(
+            version_id=version_id, total=total, offset=offset, limit=limit,
+            chunks=[ChunkOut(
+                chunk_id=c.id, chunk_index=c.chunk_index, text=c.text, context_header=c.context_header,
+                token_estimate=c.token_estimate, text_sha256=c.text_sha256, citation=c.payload.get("citation", ""),
+                section_path=c.payload.get("section_path", []), requirement_id=c.payload.get("requirement_id"),
+                requirement_family=c.payload.get("requirement_family"),
+                identifiers=c.payload.get("identifiers", []), chunker_version=c.chunker_version,
+                overlap_note=None,
+            ) for c in rows],
+        )
+
+    @staticmethod
+    def _index_out(index: VectorIndex | None) -> dict[str, object] | None:
+        if index is None:
+            return None
+        return {
+            "collection_name": index.collection_name, "index_version": index.index_version,
+            "embedding_model": index.embedding_model, "embedding_dimension": index.embedding_dimension,
+            "distance": index.distance, "chunker_version": index.chunker_version, "status": index.status,
+            "status_message": index.status_message, "chunk_count": index.chunk_count,
+            "created_at": index.created_at, "activated_at": index.activated_at,
+        }
+
     def resume_pending(self) -> int:
-        """Re-queue versions left UPLOADED/PARSING by a restart (in-process queue is not durable)."""
-        pending = self.repo.versions_in_states(PENDING_STATES)
+        """Re-queue work interrupted by a restart (the in-process queue is not durable)."""
+        pending = self.repo.versions_in_states([*PENDING_STATES, KnowledgeStatus.INDEXING.value])
         for v in pending:
-            self._schedule_parse(v.id)
+            if v.status == KnowledgeStatus.INDEXING.value and v.processed_filename:
+                self.index_runner.submit(f"kb-index:{v.id}", self.indexer.index_version, v.id)
+            else:
+                self._schedule_parse(v.id)
         if pending:
             logger.info("Re-queued %d pending Knowledge Base versions", len(pending))
         return len(pending)
@@ -431,7 +557,7 @@ class KnowledgeBaseService:
         """Eligible as a reference source: active, processed current version in force,
         and — for internal sources — validated by a human."""
         cur = doc.current_version
-        if not (doc.active and cur and cur.status in PROCESSED_STATES and cur.in_force()):
+        if not (doc.active and cur and cur.status == KnowledgeStatus.INDEXED.value and cur.in_force()):
             return False
         return doc.authority_level != AuthorityLevel.INTERNAL.value or doc.human_validated
 
@@ -453,14 +579,14 @@ class KnowledgeBaseService:
         if not d.active:
             notices.append("Fonte disattivata: esclusa dalle analisi.")
         if current is None:
-            notices.append("Nessuna versione elaborata con successo: fonte non ancora utilizzabile.")
+            notices.append("Nessuna versione indicizzata: fonte non ancora utilizzabile.")
         elif not current.in_force():
             today = date.today()
             if current.effective_date and current.effective_date > today:
                 notices.append(f"Non ancora efficace (dal {current.effective_date.isoformat()}).")
             else:
                 notices.append("Versione scaduta: esclusa dalle analisi.")
-        if latest and current and latest.id != current.id and latest.status not in PROCESSED_STATES:
+        if latest and current and latest.id != current.id and latest.status != KnowledgeStatus.INDEXED.value:
             notices.append(
                 f"Nuova versione {latest.version} in stato {latest.status}: resta in uso la versione {current.version}."
             )

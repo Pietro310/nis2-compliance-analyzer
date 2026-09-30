@@ -207,3 +207,13 @@ td.actions { flex-direction: column; }
   .timeline li { grid-template-columns: 1fr; gap: 2px; }
   .props { grid-template-columns: 1fr; }
 }
+
+/* ---- Phase 4 ---- */
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.segmented button { font: inherit; font-size: 0.85rem; padding: 4px 12px; border: 0; background: var(--surface);
+  color: var(--muted); cursor: pointer; }
+.segmented button.active { background: var(--accent); color: #fff; }
+.chunk__header { white-space: pre-wrap; margin-bottom: 4px; }
+.chunk__text { white-space: pre-wrap; font-size: 0.88rem; }
+p.notice { margin: 0 0 12px; }
+.notice--info { background: var(--info-bg); color: var(--info-fg); border-color: color-mix(in srgb, var(--info-fg) 30%, transparent); }

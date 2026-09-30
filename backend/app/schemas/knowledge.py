@@ -223,3 +223,55 @@ class ExtractedContent(BaseModel):
     total_blocks: int
     offset: int
     limit: int
+
+
+class VectorIndexOut(BaseModel):
+    collection_name: str
+    index_version: int
+    embedding_model: str
+    embedding_dimension: int
+    distance: str
+    chunker_version: str
+    status: str
+    status_message: str | None
+    chunk_count: int
+    created_at: datetime
+    activated_at: datetime | None
+
+
+class IndexStatusOut(BaseModel):
+    alias: str
+    configured_embedding_model: str
+    active: VectorIndexOut | None
+    building: VectorIndexOut | None
+    last_failed: VectorIndexOut | None
+    stale: bool  # blocking: different embedding model
+    stale_reason: str | None
+    outdated_reason: str | None  # non-blocking: rebuild recommended (e.g. newer chunker)
+    points_count: int
+    collection_exists: bool
+    qdrant_error: str | None
+
+
+class ChunkOut(BaseModel):
+    chunk_id: str
+    chunk_index: int
+    text: str
+    context_header: str
+    token_estimate: int
+    text_sha256: str
+    citation: str
+    section_path: list[str]
+    requirement_id: str | None
+    requirement_family: str | None
+    identifiers: list[str]
+    chunker_version: str
+    overlap_note: str | None
+
+
+class ChunksPage(BaseModel):
+    version_id: str
+    total: int
+    offset: int
+    limit: int
+    chunks: list[ChunkOut]

@@ -129,10 +129,18 @@ class SystemStatusService:
         # Sources registered in the application database (independent of Qdrant).
         kb_detail = details["knowledge_base"]
         kb_detail.info.update(self._kb_registry_counts())
+        active_model = kb_detail.info.get("index_embedding_model")
+        if kb_state is KnowledgeBaseState.READY and active_model and active_model != s.embedding_model:
+            kb_state = KnowledgeBaseState.STALE
+            kb_detail.status = kb_state
+            kb_detail.message = (
+                f"Indice creato con '{active_model}' ma il modello configurato è '{s.embedding_model}': "
+                "ricostruire l'indice."
+            )
         if kb_state is KnowledgeBaseState.NOT_CONFIGURED and kb_detail.info.get("sources_registered"):
             kb_detail.message = (
                 f"{kb_detail.info['sources_registered']} fonti registrate, "
-                f"{kb_detail.info.get('sources_processed', 0)} elaborate, nessuna ancora indicizzata."
+                "nessuna ancora indicizzata."
             )
 
         if database is ComponentState.ERROR:
@@ -167,9 +175,17 @@ class SystemStatusService:
                 registered = conn.execute(text("SELECT COUNT(*) FROM knowledge_documents")).scalar() or 0
                 processed = conn.execute(text(
                     "SELECT COUNT(*) FROM knowledge_documents d JOIN knowledge_versions v "
-                    "ON v.document_pk = d.id AND v.is_current = :cur WHERE d.active = :act"
+                    "ON v.document_pk = d.id AND v.is_current = :cur WHERE d.active = :act "
+                    "AND v.status = 'INDEXED'"
                 ), {"cur": True, "act": True}).scalar() or 0
-            return {"sources_registered": registered, "sources_processed": processed}
+                index = conn.execute(text(
+                    "SELECT embedding_model, embedding_dimension, index_version FROM vector_indexes "
+                    "WHERE alias = :alias AND status = 'ACTIVE'"
+                ), {"alias": self._settings.qdrant_collection}).first()
+            counts: dict[str, object] = {"sources_registered": registered, "sources_indexed": processed}
+            if index is not None:
+                counts |= {"index_embedding_model": index[0], "index_dimension": index[1], "index_version": index[2]}
+            return counts
         except Exception:  # noqa: BLE001 - tables missing until migrations are applied
             return {"sources_registered": None, "registry_error": "migrations not applied"}
 

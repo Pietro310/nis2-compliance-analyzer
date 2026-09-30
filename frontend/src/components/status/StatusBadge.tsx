@@ -9,6 +9,10 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   unknown: { label: "Sconosciuto", tone: "neutral" },
   ready: { label: "Pronta", tone: "success" },
   not_configured: { label: "Non configurata", tone: "warning" },
+  stale: { label: "Da ricostruire", tone: "warning" },
+  ACTIVE: { label: "Attivo", tone: "success" },
+  BUILDING: { label: "In costruzione", tone: "info" },
+  RETIRED: { label: "Dismesso", tone: "neutral" },
   degraded: { label: "Degradato", tone: "warning" },
   down: { label: "Non operativo", tone: "danger" },
   // knowledge base pipeline

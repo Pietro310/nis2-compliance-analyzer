@@ -10,7 +10,7 @@ interface Props {
   busy: boolean;
 }
 
-const REPARSABLE = ["UPLOADED", "PARSED", "FAILED", "OCR_REQUIRED"];
+const REPARSABLE = ["UPLOADED", "PARSED", "INDEXED", "FAILED", "OCR_REQUIRED"];
 
 export function VersionsTable({ versions, selectedId, onSelect, onReparse, busy }: Props) {
   return (
@@ -52,7 +52,8 @@ export function VersionsTable({ versions, selectedId, onSelect, onReparse, busy 
                 <div>{v.page_count ? `${v.page_count} pag. · ` : ""}{v.block_count} blocchi · {v.section_count} sez.
                   {v.table_count ? ` · ${v.table_count} tab.` : ""}</div>
               )}
-              {v.parsed_at && <div>{formatDateTime(v.parsed_at)}</div>}
+              {v.chunk_count != null && <div>{v.chunk_count} chunk{v.indexed_at ? ` · indicizzata ${formatDateTime(v.indexed_at)}` : ""}</div>}
+              {v.parsed_at && !v.indexed_at && <div>{formatDateTime(v.parsed_at)}</div>}
             </td>
             <td>
               <StatusBadge status={v.status} />
@@ -62,7 +63,7 @@ export function VersionsTable({ versions, selectedId, onSelect, onReparse, busy 
             <td className="actions">
               {v.block_count != null && (
                 <button className="button button--small" onClick={() => onSelect(v.id)}
-                  disabled={v.id === selectedId}>Contenuto</button>
+                  disabled={v.id === selectedId}>Dettagli</button>
               )}
               {REPARSABLE.includes(v.status) && (
                 <button className="button button--small" onClick={() => onReparse(v.id)} disabled={busy}>

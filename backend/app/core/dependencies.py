@@ -7,6 +7,7 @@ Tests override these via `app.dependency_overrides`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
 
@@ -25,6 +26,7 @@ from app.services.llm.base import LLMProvider
 from app.services.llm.ollama_client import OllamaClient
 from app.services.llm.ollama_provider import OllamaLLMProvider
 from app.services.parsers.registry import ParserRegistry
+from app.services.rag.indexer import KnowledgeIndexer
 from app.services.rag.vector_store import QdrantVectorStore, VectorStore
 from app.services.system.status import SystemStatusService
 
@@ -73,21 +75,57 @@ def get_file_storage(settings: Annotated[Settings, Depends(get_settings)]) -> Fi
     return FileStorage(settings)
 
 
+@lru_cache
+def get_index_runner() -> JobRunner:
+    # One worker: indexing and rebuilds are serialised (Ollama + Qdrant writes).
+    return ThreadJobRunner(max_workers=1)
+
+
+def assemble_kb_service(
+    session: Session,
+    *,
+    settings: Settings,
+    storage: FileStorage,
+    factory: sessionmaker[Session] | Callable[[], Session],
+    registry: ParserRegistry,
+    embedder: EmbeddingProvider,
+    vector_store: VectorStore,
+    runner: JobRunner,
+    index_runner: JobRunner,
+) -> KnowledgeBaseService:
+    """Wire parse -> index chaining. Shared by the API, startup hooks and CLI scripts."""
+    indexer = KnowledgeIndexer(factory, storage, embedder, vector_store, settings)
+
+    def on_parsed(version_id: str) -> None:
+        index_runner.submit(f"kb-index:{version_id}", indexer.index_version, version_id)
+
+    pipeline = KnowledgeParsePipeline(factory, storage, registry, on_parsed=on_parsed)
+    return KnowledgeBaseService(session, settings, storage, runner, pipeline, indexer, index_runner)
+
+
 def get_kb_service(
     session: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
     storage: Annotated[FileStorage, Depends(get_file_storage)],
     runner: Annotated[JobRunner, Depends(get_job_runner)],
+    index_runner: Annotated[JobRunner, Depends(get_index_runner)],
     factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
     registry: Annotated[ParserRegistry, Depends(get_parser_registry)],
+    embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
+    vector_store: Annotated[VectorStore, Depends(get_vector_store)],
 ) -> KnowledgeBaseService:
-    pipeline = KnowledgeParsePipeline(factory, storage, registry)
-    return KnowledgeBaseService(session, settings, storage, runner, pipeline)
+    return assemble_kb_service(session, settings=settings, storage=storage, factory=factory, registry=registry,
+                               embedder=embedder, vector_store=vector_store, runner=runner,
+                               index_runner=index_runner)
 
 
-def build_kb_service(session: Session) -> KnowledgeBaseService:
+def build_kb_service(
+    session: Session, *, runner: JobRunner | None = None, index_runner: JobRunner | None = None
+) -> KnowledgeBaseService:
     """Service outside a request (startup hooks, CLI scripts)."""
     settings = get_settings()
-    storage = FileStorage(settings)
-    pipeline = KnowledgeParsePipeline(get_session_factory(), storage, get_parser_registry())
-    return KnowledgeBaseService(session, settings, storage, get_job_runner(), pipeline)
+    return assemble_kb_service(
+        session, settings=settings, storage=FileStorage(settings), factory=get_session_factory(),
+        registry=get_parser_registry(), embedder=get_embedding_provider(), vector_store=get_vector_store(),
+        runner=runner or get_job_runner(), index_runner=index_runner or get_index_runner(),
+    )

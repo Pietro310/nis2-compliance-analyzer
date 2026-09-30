@@ -1,6 +1,6 @@
 # Convenience commands. Run from the project root.
 PY := backend/.venv/bin/python
-.PHONY: help setup qdrant qdrant-stop backend frontend verify smoke test test-integration lint migrate kb-plan kb-ingest
+.PHONY: help setup qdrant qdrant-stop backend frontend verify smoke test test-integration lint migrate kb-plan kb-ingest kb-reindex kb-index-status
 
 help:            ## Show available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n", $$1, $$2}'
@@ -36,8 +36,14 @@ migrate:         ## Apply database migrations
 kb-plan:         ## Show what the Knowledge Base manifest would import (no changes)
 	$(PY) scripts/ingest_kb.py --dry-run
 
-kb-ingest:       ## Import/update Knowledge Base sources from knowledge_base_manifest.toml
+kb-ingest:       ## Import/update Knowledge Base sources from knowledge_base_manifest.toml (parse + index)
 	$(PY) scripts/ingest_kb.py
+
+kb-reindex:      ## Rebuild the vector index (re-parse versions made by an older parser first)
+	$(PY) scripts/rebuild_index.py --reparse-outdated
+
+kb-index-status: ## Show the active vector index (model, dimension, vectors, staleness)
+	$(PY) scripts/rebuild_index.py --status
 
 test:            ## Unit tests (no external services needed)
 	cd backend && .venv/bin/pytest

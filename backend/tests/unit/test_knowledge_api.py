@@ -9,98 +9,27 @@ from __future__ import annotations
 import io
 import json
 from datetime import date, timedelta
-from pathlib import Path
 
 import docx
 import pymupdf
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import sessionmaker
 
-from app.core.config import Settings, get_settings
-from app.core.database import Base, create_db_engine, get_session_factory
-from app.core.dependencies import get_job_runner
+from app.core.database import get_session_factory
 from app.main import app
-from app.services.jobs import InlineJobRunner
 from app.services.knowledge.storage import sanitize_filename
-
-PDF_MIME = "application/pdf"
-DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-
-def make_pdf(text: str) -> bytes:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((56, 100), "1. GOVERNO", fontname="hebo", fontsize=12)
-    page.insert_text((56, 130), f"1.1.1. GV.OC-04: {text}", fontsize=11)
-    page.insert_text((90, 155), "1. E' mantenuto un elenco aggiornato dei sistemi.", fontsize=11)
-    return doc.tobytes()
-
-
-def make_scanned_pdf() -> bytes:
-    doc = pymupdf.open()
-    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50), False)
-    pix.clear_with(180)
-    doc.new_page().insert_image(pymupdf.Rect(50, 50, 500, 700), pixmap=pix)
-    return doc.tobytes()
-
-
-def meta(**overrides) -> str:
-    base = {
-        "document_id": "ACN-TEST-ALL1",
-        "title": "Allegato di prova – misure di sicurezza",
-        "version": "2025-12-18",
-        "issuer": "ACN",
-        "source_type": "technical_specification",
-        "document_type": "regulatory_measures",
-        "authority_level": "authoritative",
-        "entity_types": ["importante"],
-        "tags": ["NIS2", "NIS2", " misure "],
-        "effective_date": "2026-01-15",
-        "publication_date": "2025-12",
-    }
-    base.update(overrides)
-    return json.dumps({k: v for k, v in base.items() if v is not None})
-
-
-@pytest.fixture
-def client(tmp_path: Path):
-    settings = Settings(_env_file=None, data_dir=tmp_path / "data",
-                        database_url=f"sqlite:///{tmp_path / 'test.db'}", max_upload_size_mb=1)
-    settings.ensure_directories()
-    engine = create_db_engine(settings.database_url)
-    Base.metadata.create_all(engine)
-    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    app.dependency_overrides[get_settings] = lambda: settings
-    app.dependency_overrides[get_session_factory] = lambda: factory
-    app.dependency_overrides[get_job_runner] = lambda: InlineJobRunner()
-    try:
-        c = TestClient(app, raise_server_exceptions=False)
-        c.settings = settings  # type: ignore[attr-defined]
-        yield c
-    finally:
-        app.dependency_overrides.clear()
-        engine.dispose()
-
-
-def upload(client, content: bytes, filename="allegato.pdf", mime=PDF_MIME, metadata=None):
-    return client.post(
-        "/api/kb/documents",
-        files={"file": (filename, io.BytesIO(content), mime)},
-        data={"metadata": metadata or meta()},
-    )
+from tests.unit.kb_helpers import DOCX_MIME, PDF_MIME, make_pdf, make_scanned_pdf, meta, upload
 
 
 # ------------------------------------------------------------------ lifecycle
-def test_upload_parses_and_becomes_current(client):
+def test_upload_parses_indexes_and_becomes_current(client):
     r = upload(client, make_pdf("Gli obiettivi sono compresi."))
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["document_id"] == "ACN-TEST-ALL1"
-    assert body["status"] == "PARSED"
+    assert body["status"] == "INDEXED"
     cur = body["current_version"]
     assert cur["version"] == "2025-12-18" and cur["is_current"]
     assert cur["parser_name"] == "pdf-pymupdf" and cur["block_count"] > 0
+    assert cur["chunk_count"] > 0
     assert cur["effective_date"] == "2026-01-15" and cur["publication_date"] == "2025-12"
     assert body["tags"] == ["NIS2", "misure"]  # cleaned + deduplicated
     assert body["created_at"].endswith(("Z", "+00:00"))  # always explicit UTC
@@ -122,16 +51,17 @@ def test_list_detail_content_and_stats(client):
     assert any(s["path"][-1] == "1.1.1 GV.OC-04" for s in content["sections"])
     assert all(b["location"].startswith("pagina 1") for b in content["blocks"])
     stats = client.get("/api/kb/stats").json()
-    assert stats["sources_total"] == 1 and stats["sources_by_status"] == {"PARSED": 1}
-    assert stats["sources_usable"] in (0, 1)  # depends on today vs effective_date
-    assert stats["total_chunks"] == 0  # indexing arrives in Phase 4
+    assert stats["sources_total"] == 1 and stats["sources_by_status"] == {"INDEXED": 1}
+    assert stats["sources_usable"] == 1
+    assert stats["total_chunks"] > 0
 
 
 def test_audit_trail(client):
     upload(client, make_pdf("Testo audit"))
     events = client.get("/api/kb/documents/ACN-TEST-ALL1/events").json()
     types = {e["event_type"] for e in events}
-    assert {"KB_SOURCE_UPLOADED", "KB_PARSE_STARTED", "KB_PARSE_COMPLETED", "KB_VERSION_PROMOTED"} <= types
+    assert {"KB_SOURCE_UPLOADED", "KB_PARSE_STARTED", "KB_PARSE_COMPLETED", "KB_INDEX_STARTED",
+            "KB_INDEX_COMPLETED", "KB_VERSION_PROMOTED"} <= types
     uploaded = next(e for e in events if e["event_type"] == "KB_SOURCE_UPLOADED")
     assert len(uploaded["details"]["checksum_sha256"]) == 64
     completed = next(e for e in events if e["event_type"] == "KB_PARSE_COMPLETED")
@@ -267,7 +197,7 @@ def test_docx_source(client, tmp_path):
     d.save(p)
     r = upload(client, p.read_bytes(), filename="linee.docx", mime=DOCX_MIME,
                metadata=meta(document_id="LG-DOCX", source_type="guideline", authority_level="official"))
-    assert r.status_code == 201 and r.json()["status"] == "PARSED"
+    assert r.status_code == 201 and r.json()["status"] == "INDEXED"
 
 
 # ---------------------------------------------------- update / disable / delete
@@ -284,7 +214,7 @@ def test_update_metadata_and_disable(client):
     assert {"KB_SOURCE_UPDATED", "KB_SOURCE_DISABLED"} <= events
     assert client.get("/api/kb/stats").json()["sources_usable"] == 0
     r = client.patch("/api/kb/documents/ACN-TEST-ALL1", json={"active": True})
-    assert r.json()["status"] == "PARSED"
+    assert r.json()["status"] == "INDEXED"
 
 
 def test_version_dates_update_and_in_force(client):
@@ -312,7 +242,8 @@ def test_reparse(client):
     upload(client, make_pdf("x"))
     vid = client.get("/api/kb/documents/ACN-TEST-ALL1").json()["current_version"]["id"]
     r = client.post(f"/api/kb/versions/{vid}/parse")
-    assert r.status_code == 202 and r.json()["status"] == "PARSED"
+    assert r.status_code == 202
+    assert client.get(f"/api/kb/versions/{vid}").json()["status"] == "INDEXED"
 
 
 def test_delete_removes_files_but_keeps_audit(client):
