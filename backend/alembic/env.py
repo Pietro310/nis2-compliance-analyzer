@@ -14,6 +14,14 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+FTS_PREFIX = "kb_chunks_fts"
+
+
+def include_object(obj, name, type_, reflected, compare_to):  # type: ignore[no-untyped-def]
+    """FTS5 virtual tables (and their shadow tables) are managed by hand-written migrations."""
+    return not (type_ == "table" and name and name.startswith(FTS_PREFIX))
+
+
 def render_item(type_, obj, autogen_context):  # type: ignore[no-untyped-def]
     """Render app-level TypeDecorators as plain SQLAlchemy types in migration files,
     so migrations never import application code (they must stay runnable forever)."""
@@ -31,6 +39,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         render_as_batch=True,  # SQLite needs batch mode for ALTER TABLE
         render_item=render_item,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -44,6 +53,7 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             render_as_batch=True,
             render_item=render_item,
+            include_object=include_object,
         )
         with context.begin_transaction():
             context.run_migrations()

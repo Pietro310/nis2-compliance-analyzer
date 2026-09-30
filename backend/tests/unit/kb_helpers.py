@@ -17,6 +17,7 @@ from app.core.database import Base, create_db_engine, get_session_factory
 from app.core.dependencies import get_embedding_provider, get_index_runner, get_job_runner, get_vector_store
 from app.main import app
 from app.services.jobs import InlineJobRunner
+from app.services.rag.keyword_index import FTS_DDL
 from app.services.rag.vector_store import QdrantVectorStore
 from tests.fakes import FakeEmbedder
 
@@ -62,10 +63,12 @@ def meta(**overrides) -> str:
 @pytest.fixture
 def client(tmp_path: Path):
     settings = Settings(_env_file=None, data_dir=tmp_path / "data",
-                        database_url=f"sqlite:///{tmp_path / 'test.db'}", max_upload_size_mb=1)
+                        database_url=f"sqlite:///{tmp_path / 'test.db'}", max_upload_size_mb=1, debug_rag=True)
     settings.ensure_directories()
     engine = create_db_engine(settings.database_url)
     Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(FTS_DDL)  # keyword index (created by migration in real deployments)
     factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_session_factory] = lambda: factory

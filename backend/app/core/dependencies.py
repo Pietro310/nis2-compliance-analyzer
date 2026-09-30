@@ -27,6 +27,7 @@ from app.services.llm.ollama_client import OllamaClient
 from app.services.llm.ollama_provider import OllamaLLMProvider
 from app.services.parsers.registry import ParserRegistry
 from app.services.rag.indexer import KnowledgeIndexer
+from app.services.rag.retrieval import RetrievalEngine
 from app.services.rag.vector_store import QdrantVectorStore, VectorStore
 from app.services.system.status import SystemStatusService
 
@@ -129,3 +130,12 @@ def build_kb_service(
         registry=get_parser_registry(), embedder=get_embedding_provider(), vector_store=get_vector_store(),
         runner=runner or get_job_runner(), index_runner=index_runner or get_index_runner(),
     )
+
+
+def get_retrieval_engine(
+    session: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    embedder: Annotated[EmbeddingProvider, Depends(get_embedding_provider)],
+    vector_store: Annotated[VectorStore, Depends(get_vector_store)],
+) -> RetrievalEngine:
+    return RetrievalEngine(session, settings, embedder, vector_store)

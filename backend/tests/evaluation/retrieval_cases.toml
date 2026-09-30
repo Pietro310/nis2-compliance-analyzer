@@ -1,0 +1,113 @@
+# Golden cases for RETRIEVAL quality (spec §52), independent of the LLM.
+#
+# Each case: a query, optional filters, and the requirement(s) whose chunks must be
+# retrieved. `expected_requirements` is the set of relevant requirement_ids: a result
+# is relevant when its requirement_id is in the set. `must_not` lists requirements that
+# must NOT be retrieved (e.g. not applicable to the entity type).
+#
+# Expected values are grounded in the text of Allegati 1/2 (ACN determination):
+# see the quoted measure description in each comment.
+#
+# Run: backend/.venv/bin/python scripts/evaluate_retrieval.py
+
+[[case]]
+id = "policy-approval"
+query = "Chi approva le politiche di sicurezza informatica?"
+expected_requirements = ["GV.PO-01"]  # p.3: approvate dagli organi di amministrazione e direttivi
+
+[[case]]
+id = "policy-review-frequency"
+query = "Ogni quanto devono essere riesaminate le politiche di sicurezza?"
+expected_requirements = ["GV.PO-02"]  # p.1: riesaminate almeno con cadenza annuale
+
+[[case]]
+id = "hardware-inventory"
+query = "inventario aggiornato degli apparati hardware"
+expected_requirements = ["ID.AM-01"]
+
+[[case]]
+id = "cloud-services-inventory"
+query = "inventario dei servizi cloud erogati dai fornitori"
+expected_requirements = ["ID.AM-04"]
+
+[[case]]
+id = "backup-verification"
+query = "i backup dei dati sono verificati periodicamente"
+expected_requirements = ["PR.DS-11"]
+
+[[case]]
+id = "authentication-risk"
+query = "modalità di autenticazione delle utenze commisurate al rischio"
+expected_requirements = ["PR.AA-03"]
+
+[[case]]
+id = "least-privilege"
+query = "revisione dei permessi di accesso e principio del minimo privilegio"
+expected_requirements = ["PR.AA-05"]
+
+[[case]]
+id = "admin-logging"
+query = "registrazione dei log degli accessi remoti e delle utenze con privilegi amministrativi"
+expected_requirements = ["PR.PS-04"]
+
+[[case]]
+id = "staff-training-plan"
+query = "piano di formazione e sensibilizzazione del personale"
+expected_requirements = ["PR.AT-01"]
+
+[[case]]
+id = "incident-communication"
+query = "comunicare gli incidenti alle parti interessate senza ingiustificato ritardo"
+expected_requirements = ["RS.CO-02"]
+
+[[case]]
+id = "incident-plan"
+query = "piano per la gestione degli incidenti di sicurezza informatica"
+expected_requirements = ["RS.MA-01"]
+
+[[case]]
+id = "continuity-plans"
+query = "piani di continuità operativa e ripristino in caso di disastro"
+expected_requirements = ["ID.IM-04"]
+
+[[case]]
+id = "identifier-lookup"
+query = "GV.RR-02"
+expected_requirements = ["GV.RR-02"]
+
+[[case]]
+id = "identifier-in-sentence"
+query = "cosa prevede la misura ID.RA-08 sul monitoraggio dei canali del CSIRT Italia"
+expected_requirements = ["ID.RA-08"]
+
+[[case]]
+id = "supplier-inventory"
+query = "inventario dei fornitori con potenziali impatti sulla sicurezza"
+expected_requirements = ["GV.SC-04"]
+
+[[case]]
+id = "secure-configuration"
+query = "configurazioni di riferimento sicure dei sistemi"
+expected_requirements = ["PR.PS-01"]
+
+[[case]]
+id = "secure-development"
+query = "pratiche di sviluppo sicuro del codice"
+expected_requirements = ["PR.PS-06"]
+
+[[case]]
+id = "physical-access"
+query = "protezione dell'accesso fisico ai sistemi informativi"
+expected_requirements = ["PR.AA-06"]
+
+[[case]]
+id = "incident-integrity"
+query = "perdita di integrità di dati digitali con impatto verso l'esterno"
+expected_requirements = ["IS-2"]
+
+[[case]]
+id = "specialized-training-important"
+query = "formazione dedicata al personale con ruoli specializzati"
+entity_type = "importante"
+expected_requirements = ["PR.AT-01"]  # PR.AT-02 exists only for essential entities (Allegato 2)
+must_not = ["PR.AT-02"]

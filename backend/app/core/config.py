@@ -75,9 +75,15 @@ class Settings(BaseSettings):
     kb_parse_workers: int = 2
 
     # --- RAG / chunking ------------------------------------------------------
-    rag_semantic_top_k: int = 12
-    rag_keyword_top_k: int = 12
+    # Candidate pools per channel before fusion/dedup. The KB holds each measure in ~4 copies
+    # (annex 1/2 PDF + XLSX), so small pools cover few distinct requirements: measured on the
+    # golden set, 30 raises hybrid hit@1 from 0.85 to 0.90 (no gain beyond).
+    rag_semantic_top_k: int = 30
+    rag_keyword_top_k: int = 30
     rag_final_top_k: int = 6
+    # Token budget of the regulatory context passed to the LLM (qwen3.5:9b runs with an 8k window:
+    # this leaves room for the company evidence, instructions and the structured answer).
+    rag_context_max_tokens: int = 2500
     chunk_target_tokens: int = 750
     chunk_overlap_tokens: int = 100
     chunk_max_tokens: int = 900  # hard ceiling for a chunk (a single block is split beyond it)

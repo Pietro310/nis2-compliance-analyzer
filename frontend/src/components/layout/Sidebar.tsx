@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { useFeatures } from "../../hooks/useFeatures";
 
 interface NavItem {
   label: string;
@@ -16,6 +17,8 @@ const NAV: NavItem[] = [
 ];
 
 export function Sidebar() {
+  const features = useFeatures();
+  const nav = features.debug_rag ? [...NAV, { label: "Debug RAG", to: "/debug/rag" }] : NAV;
   return (
     <aside className="sidebar">
       <div className="sidebar__brand">
@@ -23,7 +26,7 @@ export function Sidebar() {
         <span className="sidebar__title">Compliance Analysis</span>
       </div>
       <nav className="sidebar__nav" aria-label="Navigazione principale">
-        {NAV.map((item) =>
+        {nav.map((item) =>
           item.to ? (
             <NavLink key={item.label} to={item.to} end={item.to === "/"}
               className={({ isActive }) => `nav-item${isActive ? " nav-item--active" : ""}`}>

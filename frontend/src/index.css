@@ -217,3 +217,16 @@ td.actions { flex-direction: column; }
 .chunk__text { white-space: pre-wrap; font-size: 0.88rem; }
 p.notice { margin: 0 0 12px; }
 .notice--info { background: var(--info-bg); color: var(--info-fg); border-color: color-mix(in srgb, var(--info-fg) 30%, transparent); }
+
+/* ---- Phase 5: RAG debug ---- */
+.pre { white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 0.78rem; margin: 0;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; max-height: 260px; overflow: auto; }
+.pre--context { max-height: 520px; font-size: 0.8rem; }
+.channels { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.channel h3 { font-size: 0.85rem; margin: 0 0 6px; }
+.channel ol { list-style: none; padding: 0; margin: 0; max-height: 520px; overflow: auto; }
+.channel li { padding: 4px 6px; border-bottom: 1px solid var(--border); font-size: 0.82rem; }
+.channel__hit--final { background: var(--selected); border-left: 3px solid var(--accent); }
+.trace-list { list-style: none; padding: 0; margin: 0; }
+.trace-list li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.linklike { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }

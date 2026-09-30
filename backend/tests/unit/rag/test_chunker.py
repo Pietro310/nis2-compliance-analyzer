@@ -151,3 +151,10 @@ def test_ids_are_deterministic_and_checksums_track_content():
 def test_invalid_config_rejected():
     with pytest.raises(ValueError):
         Chunker(ChunkerConfig(target_tokens=500, overlap_tokens=600, max_tokens=900))
+
+
+def test_own_requirement_code_is_an_identifier():
+    """The code lives in the heading (breadcrumb), not in the text: it must still be searchable."""
+    c = chunk(annex())[2]  # GV.PO-02: text does not mention its own code
+    assert "GV.PO-02" not in c.text
+    assert c.identifiers[0] == "GV.PO-02"

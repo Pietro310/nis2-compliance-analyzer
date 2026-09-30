@@ -5,6 +5,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { KnowledgeBasePage } from "./pages/KnowledgeBasePage";
 import { KnowledgeSourcePage } from "./pages/KnowledgeSourcePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { RagDebugPage } from "./pages/RagDebugPage";
 
 export function App() {
   return (
@@ -15,6 +16,7 @@ export function App() {
           <Route path="kb" element={<KnowledgeBasePage />} />
           <Route path="kb/new" element={<AddKnowledgeSourcePage />} />
           <Route path="kb/:documentId" element={<KnowledgeSourcePage />} />
+          <Route path="debug/rag" element={<RagDebugPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

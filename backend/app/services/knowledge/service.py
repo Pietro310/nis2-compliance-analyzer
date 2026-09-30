@@ -60,6 +60,7 @@ from app.services.knowledge.pipeline import KnowledgeParsePipeline
 from app.services.knowledge.storage import FileStorage, ReceivedFile
 from app.services.parsers.detection import DetectedFile, detect_file, mime_allowed
 from app.services.rag.indexer import KnowledgeIndexer
+from app.services.rag.keyword_index import KeywordIndex
 
 logger = logging.getLogger(__name__)
 
@@ -340,6 +341,8 @@ class KnowledgeBaseService:
         }
         # Vectors first: if Qdrant is unreachable nothing is deleted (no orphan vectors).
         self.indexer.remove_document(document_id)
+        if KeywordIndex.available(self.session):
+            KeywordIndex.delete_versions(self.session, [v.id for v in doc.versions])
         self.session.delete(doc)
         record_event(self.session, AuditEventType.KB_SOURCE_DELETED, entity_type="knowledge_document",
                      entity_id=document_id, details=details)

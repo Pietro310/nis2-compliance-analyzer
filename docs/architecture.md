@@ -154,3 +154,19 @@ background; lo scambio dell'alias è un'unica richiesta atomica a Qdrant.
 
 Validazione sulle fonti reali: 504 chunk per 10 fonti; ogni misura degli Allegati 1/2 ha il proprio
 `requirement_id` (37/43); nessun chunk supera 900 token stimati; rebuild completo ~35 s a freddo, ~2 s con cache.
+
+## Retrieval ibrido (Fase 5)
+
+Migrazioni `d03fc98df75b` (tabella `retrieval_traces`, indice FTS5 `kb_chunks_fts`) e `6636b4c1bf1c`
+(colonna `req` con il codice proprio del chunk). L'indice FTS5 è specifico di SQLite ed è creato solo dalle
+migrazioni (ignorato dall'autogenerate tramite `include_object`); con PostgreSQL andrebbe sostituito da una
+colonna `tsvector` dietro la stessa interfaccia `KeywordIndex`.
+
+```
+query ─► identificativi ─► RetrievalFilters ─┬─► Qdrant (qdrant_filter)        ─┐
+                                              ├─► FTS5 BM25 (payload_matches)   ─┼─► RRF × autorevolezza ─► dedup ─► contesto [S1..Sn]
+                                              └─► lookup requirement_id          ─┘            └─► retrieval_traces
+```
+
+Bacini di candidati (`RAG_SEMANTIC_TOP_K`, `RAG_KEYWORD_TOP_K` = 30) scelti misurando il set golden: ogni
+misura esiste in ~4 copie (Allegati PDF 1/2 + XLSX), con 12 candidati si coprivano pochi requisiti distinti.

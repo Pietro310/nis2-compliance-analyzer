@@ -38,6 +38,7 @@ from app.services.audit import record_event
 from app.services.embeddings.base import EmbeddingProvider
 from app.services.knowledge.storage import FileStorage
 from app.services.rag.chunker import CHUNKER_VERSION, Chunk, Chunker, ChunkerConfig
+from app.services.rag.keyword_index import KeywordIndex
 from app.services.rag.vector_store import CollectionInfo, VectorPoint, VectorStore
 
 logger = logging.getLogger(__name__)
@@ -276,6 +277,12 @@ class KnowledgeIndexer:
     @staticmethod
     def _store_chunks(session: Session, prepared: PreparedVersion, document_id: str) -> None:
         session.execute(delete(KnowledgeChunk).where(KnowledgeChunk.version_id == prepared.version_id))
+        if KeywordIndex.available(session):  # lexical channel of the hybrid retrieval
+            KeywordIndex.replace_version(session, prepared.version_id, [
+                {"chunk_id": c.chunk_id, "header": c.context_header, "body": c.text, "identifiers": c.identifiers,
+                 "requirement_id": c.requirement_id}
+                for c in prepared.chunks
+            ])
         for chunk, point in zip(prepared.chunks, prepared.points, strict=True):
             session.add(KnowledgeChunk(
                 id=chunk.chunk_id, version_id=prepared.version_id, document_id=document_id,

@@ -10,6 +10,10 @@ from app.core.config import BACKEND_DIR, get_settings
 from app.core.database import Base
 
 
+def include_object(obj, name, type_, reflected, compare_to):  # mirrors alembic/env.py
+    return not (type_ == "table" and name and name.startswith("kb_chunks_fts"))
+
+
 def test_migrations_match_models(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path / 'migr.db'}"
     monkeypatch.setenv("DATABASE_URL", db_url)
@@ -21,7 +25,10 @@ def test_migrations_match_models(tmp_path, monkeypatch):
         command.upgrade(cfg, "head")
         engine = create_engine(db_url)
         with engine.connect() as conn:
-            diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+            ctx = MigrationContext.configure(conn, opts={"include_object": include_object})
+            diff = compare_metadata(ctx, Base.metadata)
+            fts = conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE name = 'kb_chunks_fts'").scalar()
+        assert fts and "fts5" in fts and "req" in fts  # keyword index created by migration
         assert diff == [], f"Models and migrations differ: {diff}"
         command.downgrade(cfg, "base")
     finally:

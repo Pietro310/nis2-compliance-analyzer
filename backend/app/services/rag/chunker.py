@@ -34,7 +34,9 @@ from pydantic import BaseModel, Field
 from app.services.parsers.models import Block, BlockType, DocumentContent, Location, Section, SourceFormat
 
 # 1.1.0: spreadsheet row groups state the cells shared by all rows once
-CHUNKER_VERSION = "1.1.0"
+# 1.2.0: a chunk's own requirement_id is always among its identifiers (it lives in the heading,
+#        which is not part of the chunk text) so keyword search by code finds it
+CHUNKER_VERSION = "1.2.0"
 CHUNK_NAMESPACE = uuid.UUID("5b0c1f6e-8f5a-4c1e-9d0c-6a3f8e2b7c41")
 
 MEASURE_RE = re.compile(r"^[A-Z]{2}\.[A-Z]{2,3}-\d{2}$")  # GV.OC-04
@@ -287,6 +289,8 @@ class Chunker:
         for b in blocks:
             identifiers.extend(i for i in b.identifiers if i not in identifiers)
         requirement_id, family = self._requirement(blocks[0], unit, sections, path)
+        if requirement_id and requirement_id not in identifiers:
+            identifiers.insert(0, requirement_id)
 
         return Chunk(
             chunk_id=str(uuid.uuid5(CHUNK_NAMESPACE, f"{version_id}:{index}")),

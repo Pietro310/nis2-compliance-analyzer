@@ -17,7 +17,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 2 | Document parsers (PDF, DOCX, XLSX, TXT, MD) | ✅ completata |
 | 3 | Knowledge Base + schema DB metadata | ✅ completata |
 | 4 | Chunking + embedding + ingestione Qdrant | ✅ completata |
-| 5 | Retrieval ibrido + debug retrieval | da fare |
+| 5 | Retrieval ibrido + debug retrieval | ✅ completata |
 | 6 | Catalogo requisiti | da fare |
 | 7 | Analisi documento aziendale | da fare |
 | 8 | Analisi LLM strutturata | da fare |
@@ -136,7 +136,7 @@ make lint               # ruff + typecheck TypeScript
 │   │   ├── services/
 │   │   │   ├── llm/          # OllamaClient (unico punto di accesso HTTP a Ollama) + LLMProvider
 │   │   │   ├── embeddings/   # EmbeddingProvider + OllamaEmbeddingProvider
-│   │   │   ├── rag/          # chunker, indexer (embedding + Qdrant + rebuild), VectorStore
+│   │   │   ├── rag/          # chunker, indexer, keyword index (FTS5), retrieval ibrido, valutazione
 │   │   │   ├── parsers/      # DocumentParser + PDF/DOCX/XLSX/TXT/MD, detection, OCR interface
 │   │   │   ├── knowledge/    # Knowledge Base: servizio, pipeline di elaborazione, storage file
 │   │   │   ├── system/       # health/readiness
@@ -151,7 +151,7 @@ make lint               # ruff + typecheck TypeScript
 ├── data/{knowledge_base,uploads,processed,reports,temp}/   # dati runtime (esclusi da git)
 ├── qdrant_storage/           # persistenza Qdrant (esclusa da git)
 ├── knowledge-base/           # cartella sorgente delle fonti fornite dall'utente (esclusa da git)
-├── scripts/{verify_environment,inspect_document,ingest_kb,rebuild_index}.py
+├── scripts/{verify_environment,inspect_document,ingest_kb,rebuild_index,evaluate_retrieval}.py
 ├── knowledge_base_manifest.toml   # metadati delle fonti della Knowledge Base
 ├── docs/architecture.md
 ├── docker-compose.yml
@@ -295,6 +295,49 @@ Gli embedding sono in cache per SHA-256 del testo: un rebuild con lo stesso mode
 make kb-index-status   # indice attivo, modello, dimensione, vettori
 make kb-reindex        # rielabora le versioni fatte con un parser più vecchio e ricostruisce l'indice
 ```
+
+## Retrieval ibrido (Fase 5)
+
+`backend/app/services/rag/retrieval.py`: query → normalizzazione → identificativi (GV.OC-04, IS-1, art. 21)
+→ filtri sui metadati → **tre canali** → Reciprocal Rank Fusion → peso di autorevolezza → deduplicazione →
+contesto numerato per l'LLM.
+
+| Canale | Come | Serve per |
+|---|---|---|
+| semantico | Qdrant, embedding della query (con istruzione Qwen3) | significato, parafrasi |
+| parole chiave | SQLite FTS5 + BM25 (`kb_chunks_fts`), codice proprio del chunk con peso 8, codici citati 3, testo 1 | codici, articoli, termini tecnici |
+| codice requisito | lookup esatto dei chunk il cui `requirement_id` è nominato nella query | "GV.RR-02" |
+
+- **Filtri** (una sola definizione, applicata a tutti i canali): tipo di soggetto, settore, fonte, tipologia,
+  autorevolezza, requisito, famiglia, versione, data di vigenza. Per default sono escluse fonti disattivate,
+  interne non validate, non in vigore; solo le versioni in uso sono indicizzate.
+- **Punteggio**: `RRF = Σ 1/(60 + rank)`, moltiplicato per il peso di autorevolezza (vincolante 1,10 ·
+  ufficiale 1,00 · interna validata 0,90 · riferimento 0,85).
+- **Deduplicazione**: lo stesso requisito con la stessa applicabilità in più fonti (Allegato PDF e XLSX)
+  mantiene la fonte più autorevole; testi quasi identici (Jaccard ≥ 0,85) vengono rimossi. Tutto tracciato.
+- **Contesto**: fonti numerate `[S1]…` con documento, versione, autorevolezza e citazione, entro
+  `RAG_CONTEXT_MAX_TOKENS` (2500).
+- **Tracce**: ogni ricerca è salvata in `retrieval_traces` (canali, punteggi, esclusioni, contesto, tempi).
+
+**Valutazione** (§52, retrieval separato dall'LLM) su 20 casi golden ancorati al testo delle misure
+(`backend/tests/evaluation/retrieval_cases.toml`):
+
+```bash
+backend/.venv/bin/python scripts/evaluate_retrieval.py [--verbose] [--semantic-k N --keyword-k N]
+```
+
+| canale | hit@1 | hit@3 | hit@6 | MRR | violazioni |
+|---|---|---|---|---|---|
+| semantico | 0,80 | 0,95 | 0,95 | 0,87 | 0 |
+| parole chiave | 0,90 | 0,95 | 1,00 | 0,93 | 0 |
+| **ibrido** | **0,90** | **0,95** | **1,00** | **0,94** | **0** |
+
+Il test `tests/evaluation/test_retrieval_quality.py` (`make test-integration`) fallisce se la qualità scende
+sotto le soglie. Il set di casi è piccolo: va ampliato (Fase 11) prima di ulteriori tarature.
+
+**Debug RAG** (§53): con `DEBUG_RAG=true` compaiono la voce di menu "Debug RAG" (query, filtri, risultati di
+ogni canale con punteggi, fusione, esclusioni, contesto esatto per l'LLM, tracce salvate) e le API
+`/api/rag/search`, `/api/rag/traces`. Con `DEBUG_RAG=false` (default) sono disattivate (404).
 
 ## Troubleshooting
 

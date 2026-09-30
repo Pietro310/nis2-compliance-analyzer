@@ -24,3 +24,9 @@ def system_status(
 ) -> SystemStatus:
     """Readiness: database, Qdrant, Ollama, required models, Knowledge Base."""
     return service.check()
+
+
+@router.get("/system/features")
+def features(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, bool]:
+    """Feature flags the frontend needs (no secrets)."""
+    return {"debug_rag": settings.debug_rag}
