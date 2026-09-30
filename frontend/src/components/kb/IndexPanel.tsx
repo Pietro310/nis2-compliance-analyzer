@@ -5,6 +5,7 @@ import { knowledgeService } from "../../services/knowledgeService";
 import { formatDateTime } from "../../utils/format";
 import { ErrorNotice } from "../common/ErrorNotice";
 import { StatusBadge } from "../status/StatusBadge";
+import { HelpTip } from "../common/HelpTip";
 
 /** Vector index status and "Rebuild Knowledge Base Index" (spec §45). */
 export function IndexPanel({ onChange }: { onChange?: () => void }) {
@@ -30,7 +31,7 @@ export function IndexPanel({ onChange }: { onChange?: () => void }) {
   return (
     <section className="card card--padded">
       <div className="card__title-row">
-        <h2>Indice vettoriale</h2>
+        <h2 className="section-title">Indice di ricerca <HelpTip>I documenti ufficiali vengono suddivisi in brevi passaggi e trasformati in «impronte» numeriche che permettono di cercarli per significato, non solo per parole. Questo riquadro mostra lo stato di questo indice. «Ricostruisci» serve solo dopo un cambio del modello di ricerca.</HelpTip></h2>
         <button className={`button button--small${s?.stale || s?.outdated_reason ? " button--primary" : ""}`}
           disabled={busy || !s || s.building != null} onClick={() => void rebuild()}
           title="Crea un nuovo indice con il modello configurato e lo sostituisce in modo atomico">

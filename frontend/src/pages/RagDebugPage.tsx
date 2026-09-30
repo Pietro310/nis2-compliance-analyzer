@@ -8,6 +8,7 @@ import { ragService } from "../services/ragService";
 import type { EntityType } from "../types/knowledge";
 import type { RetrievalDebug, RetrievedChunk } from "../types/rag";
 import { formatDateTime } from "../utils/format";
+import { HelpTip } from "../components/common/HelpTip";
 
 interface View {
   results: RetrievedChunk[];
@@ -61,8 +62,10 @@ export function RagDebugPage() {
     <div className="page">
       <header className="page__header">
         <div>
-          <h1>Debug RAG</h1>
-          <p className="muted">Strumento per sviluppatori: cosa trova il retrieval ibrido e cosa verrebbe passato all'LLM.</p>
+          <h1 className="page__title">Debug ricerca <HelpTip>Strumento tecnico per sviluppatori: scrivi una domanda e
+            vedi quali passaggi della normativa trova il motore di ricerca, con quali punteggi, e il testo esatto che
+            verrebbe dato all'intelligenza artificiale. Non serve per l'uso normale.</HelpTip></h1>
+          <p className="page__subtitle">Per sviluppatori: cosa trova il motore di ricerca nella normativa (retrieval ibrido).</p>
         </div>
       </header>
 
@@ -99,7 +102,7 @@ export function RagDebugPage() {
         identifiers={view.identifiers} />}
 
       <section className="card card--padded">
-        <h2>Tracce recenti</h2>
+        <h2 className="section-title">Tracce recenti <HelpTip>Le ultime ricerche eseguite (anche quelle fatte durante le analisi), per riesaminarle.</HelpTip></h2>
         {traces.data && traces.data.length === 0 && <p className="muted">Nessuna traccia.</p>}
         <ul className="trace-list">
           {traces.data?.map((t) => (

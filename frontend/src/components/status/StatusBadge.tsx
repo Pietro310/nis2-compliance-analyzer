@@ -2,7 +2,7 @@ type Tone = "success" | "warning" | "danger" | "neutral" | "info";
 
 const MAP: Record<string, { label: string; tone: Tone }> = {
   // system status
-  ok: { label: "OK", tone: "success" },
+  ok: { label: "Tutto ok", tone: "success" },
   error: { label: "Errore", tone: "danger" },
   available: { label: "Disponibile", tone: "success" },
   not_installed: { label: "Non installato", tone: "danger" },
@@ -13,7 +13,7 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   ACTIVE: { label: "Attivo", tone: "success" },
   BUILDING: { label: "In costruzione", tone: "info" },
   RETIRED: { label: "Dismesso", tone: "neutral" },
-  degraded: { label: "Degradato", tone: "warning" },
+  degraded: { label: "Attenzione", tone: "warning" },
   down: { label: "Non operativo", tone: "danger" },
   // knowledge base pipeline
   UPLOADED: { label: "Caricato", tone: "info" },
@@ -32,15 +32,15 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   // jobs
   QUEUED: { label: "In coda", tone: "info" },
   RUNNING: { label: "In esecuzione", tone: "info" },
-  COMPLETED: { label: "Completato", tone: "success" },
+  COMPLETED: { label: "Completata", tone: "success" },
   CANCELLED: { label: "Annullato", tone: "neutral" },
   // analyses
-  DISCOVERING: { label: "Pre-analisi", tone: "info" },
-  PREPARED: { label: "Pronta per l'analisi", tone: "warning" },
-  RETRIEVING: { label: "Retrieval", tone: "info" },
-  ANALYZING: { label: "Analisi LLM", tone: "info" },
-  BUILDING_REPORT: { label: "Report", tone: "info" },
-  ANALYZED: { label: "Analisi requisiti completata", tone: "info" },
+  DISCOVERING: { label: "Lettura documenti", tone: "info" },
+  PREPARED: { label: "Da confermare", tone: "warning" },
+  RETRIEVING: { label: "Verifica in corso", tone: "info" },
+  ANALYZING: { label: "Verifica in corso", tone: "info" },
+  BUILDING_REPORT: { label: "Preparazione report", tone: "info" },
+  ANALYZED: { label: "Verifica completata", tone: "info" },
   // assessments (spec §22)
   CONFORME: { label: "Conforme", tone: "success" },
   PARZIALE: { label: "Parziale", tone: "warning" },

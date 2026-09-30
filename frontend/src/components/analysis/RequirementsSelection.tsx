@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { AnalysisRequirement } from "../../types/analysis";
+import { SectionTitle } from "../common/PageHeader";
 
 /** Candidate requirements with the reasons of the proposal; the user confirms the selection. */
 export function RequirementsSelection({ rows, editable, onToggle }: {
@@ -13,20 +14,22 @@ export function RequirementsSelection({ rows, editable, onToggle }: {
     <section className="card">
       <div className="card__header">
         <div className="card__title-row">
-          <h2>Requisiti pertinenti</h2>
+          <SectionTitle help={<>L'elenco dei requisiti NIS2 che il sistema ritiene trattati dal tuo documento, dal
+            più pertinente. Quelli con la spunta verranno verificati. Puoi togliere la spunta a quelli che non ti
+            interessano o, con «Tutti i requisiti», aggiungerne altri. Il numero indica quanto il testo del documento
+            è simile al requisito (più è alto, più è pertinente).</>}>Quali requisiti verificare</SectionTitle>
           <div className="segmented">
-            <button className={!showAll ? "active" : ""} onClick={() => setShowAll(false)}>Proposti e selezionati</button>
-            <button className={showAll ? "active" : ""} onClick={() => setShowAll(true)}>Tutti gli applicabili ({rows.length})</button>
+            <button className={!showAll ? "active" : ""} onClick={() => setShowAll(false)}>Proposti</button>
+            <button className={showAll ? "active" : ""} onClick={() => setShowAll(true)}>Tutti i requisiti ({rows.length})</button>
           </div>
         </div>
-        <p className="muted small">{selected} requisiti selezionati. La proposta è deterministica: similarità semantica tra
-          il requisito e i passaggi dei documenti, rafforzata dai temi con citazione verificata. Nessun giudizio di conformità
-          viene espresso in questa fase.</p>
+        <p className="muted small"><strong>{selected} requisiti selezionati.</strong> In questa fase non viene ancora dato
+          nessun giudizio: si sceglie solo cosa verificare.</p>
       </div>
-      {visible.length === 0 && <p className="table__notice muted">Nessun requisito proposto: mostrare tutti gli applicabili per selezionarli a mano.</p>}
+      {visible.length === 0 && <p className="table__notice muted">Nessun requisito proposto: usa «Tutti i requisiti» per sceglierli a mano.</p>}
       {visible.length > 0 && (
         <table className="table">
-          <thead><tr><th>Analizza</th><th>Requisito</th><th>Pertinenza</th><th>Passaggio più simile nei documenti</th></tr></thead>
+          <thead><tr><th>Verifica</th><th>Requisito</th><th>Pertinenza</th><th>Passaggio più simile nel documento</th></tr></thead>
           <tbody>
             {visible.map((r) => {
               const best = r.matches[0];

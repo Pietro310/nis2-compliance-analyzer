@@ -10,6 +10,7 @@ import { ApiError } from "../services/apiClient";
 import { requirementsService } from "../services/requirementsService";
 import type { Job, Severity } from "../types/requirements";
 import { formatDateTime } from "../utils/format";
+import { HelpTip } from "../components/common/HelpTip";
 
 const SEVERITIES: [Severity, string][] = [["low", "Bassa"], ["medium", "Media"], ["high", "Alta"], ["critical", "Critica"]];
 
@@ -74,8 +75,11 @@ export function RequirementPage() {
     <div className="page">
       <header className="page__header">
         <div>
-          <p className="breadcrumb"><Link to="/requirements">Catalogo requisiti</Link> ›</p>
-          <h1 className="mono">{d.requirement_id}{d.variant && <span className="muted"> · variante {d.variant}</span>}</h1>
+          <p className="breadcrumb"><Link to="/requirements">← Requisiti NIS2</Link></p>
+          <h1 className="page__title"><span className="mono">{d.requirement_id}</span>{d.variant && <span className="muted"> · variante {d.variant}</span>}
+            <HelpTip>La scheda di un singolo requisito: il testo ufficiale, da dove viene e a chi si applica. Sotto si
+            definiscono gli «elementi obbligatori», cioè le cose precise da cercare nei documenti aziendali. Quando li
+            confermi con «Valida», le verifiche su questo requisito diventano più affidabili.</HelpTip></h1>
           <p className="muted">{d.function_name ?? d.function_code} › {d.category_name} ({d.category_code})</p>
         </div>
         <div className="actions"><StatusBadge status={`el_${d.elements_status}`} />{!d.active && <StatusBadge status="DISABLED" />}</div>
@@ -85,7 +89,7 @@ export function RequirementPage() {
       {d.status_note && <p className="notice notice--warning">{d.status_note}</p>}
 
       <section className="card card--padded">
-        <h2>Testo del requisito</h2>
+        <h2 className="section-title">Cosa chiede la normativa</h2>
         <p className="requirement-text">{d.description}</p>
         {d.measure_description && <p className="muted"><strong>Misura {d.measure_code}:</strong> {d.measure_description}</p>}
         <dl className="props">
@@ -109,7 +113,7 @@ export function RequirementPage() {
 
       <section className="card card--padded">
         <div className="card__title-row">
-          <h2>Elementi obbligatori ed evidenze attese</h2>
+          <h2 className="section-title">Cosa cercare nei documenti <HelpTip>Gli «elementi obbligatori» sono gli obblighi precisi contenuti nel requisito (ad esempio: un responsabile, una periodicità, un'approvazione). Le «evidenze attese» sono le prove documentali che li dimostrano. L'IA può proporli; tu puoi modificarli e poi confermarli con «Valida».</HelpTip></h2>
           <div className="actions">
             {!editing && <button className="button button--small" disabled={busy || !!running}
               onClick={() => void propose(d.elements_status === "validated")}>
@@ -139,7 +143,7 @@ export function RequirementPage() {
 
       {!editing && d.mandatory_elements.length > 0 && d.elements_status !== "validated" && (
         <section className="card card--padded">
-          <h2>Validazione</h2>
+          <h2 className="section-title">Conferma <HelpTip>Confermando, dichiari che gli elementi sono corretti: da quel momento le verifiche su questo requisito li useranno come riferimento sicuro.</HelpTip></h2>
           <p className="muted">Confermando, gli elementi diventano il riferimento per il Requirements Engine nelle analisi.</p>
           <Field label="Nota (opzionale)" wide><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           <div className="form__actions">

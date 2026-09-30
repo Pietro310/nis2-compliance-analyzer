@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { AnalysisProgress } from "../components/analysis/AnalysisProgress";
 import { DocumentPanel } from "../components/analysis/DocumentPanel";
 import { FindingsList } from "../components/analysis/FindingsList";
 import { RequirementsSelection } from "../components/analysis/RequirementsSelection";
 import { ErrorNotice } from "../components/common/ErrorNotice";
+import { Icon } from "../components/common/Icon";
+import { PageHeader, SectionTitle } from "../components/common/PageHeader";
 import { AuditTimeline } from "../components/kb/AuditTimeline";
 import { StatusBadge } from "../components/status/StatusBadge";
 import { useResource } from "../hooks/useResource";
@@ -64,68 +66,103 @@ export function AnalysisPage() {
     navigate("/analyses");
   });
 
+  const phase: 1 | 2 | 3 | 4 = a.status === "COMPLETED" || a.status === "ANALYZED" ? 4
+    : a.analysis_requested_at ? 3 : a.prepared_at ? 2 : 1;
+  const minutes = Math.max(1, Math.round(((s.selected ?? 0) * 50) / 60));
+  const latest = reports.data?.[0];
+  const runButton = a.can_run_requirements && (
+    <button className="button button--primary button--large" disabled={busy}
+      onClick={() => void act(async () => detail.setData(await analysisService.run(a.id)))}>
+      {a.analysis_requested_at ? "Ripeti la verifica" : "Avvia la verifica"} di {s.selected ?? 0} requisiti
+    </button>
+  );
+  const selection = reqs.data && reqs.data.length > 0 && (
+    <RequirementsSelection rows={reqs.data}
+      editable={!!a.prepared_at && ["PREPARED", "ANALYZED", "COMPLETED", "FAILED", "CANCELLED"].includes(a.status) && !busy}
+      onToggle={(r, v) => void toggle(r, v)} />
+  );
+
   return (
     <div className="page">
-      <header className="page__header">
-        <div>
-          <p className="breadcrumb"><Link to="/analyses">Analisi</Link> ›</p>
-          <h1>{a.title}</h1>
-          <p className="muted">{[a.company_name, a.project_name].filter(Boolean).join(" · ")}
-            {(a.company_name || a.project_name) && " · "}{ENTITY_LABELS[a.entity_type]}
-            {a.sectors.length > 0 && ` · settori: ${a.sectors.join(", ")}`} · creata {formatDateTime(a.created_at)}</p>
-        </div>
-        <div className="actions">
+      <PageHeader
+        back={{ to: "/analyses", label: "Le mie analisi" }}
+        title={a.title}
+        subtitle={<>{[a.company_name, a.project_name].filter(Boolean).join(" · ")}
+          {(a.company_name || a.project_name) && " · "}{ENTITY_LABELS[a.entity_type]} · creata {formatDateTime(a.created_at)}</>}
+        help={<>Qui segui un'analisi dall'inizio alla fine. La barra dei passi mostra a che punto sei; il riquadro
+          arancione ti dice cosa fare adesso. Più in basso trovi i risultati, i documenti analizzati e, chiusi, i
+          dettagli tecnici.</>}
+        actions={<>
           <StatusBadge status={a.status} />
           {active && !a.cancel_requested && (
             <button className="button button--small" disabled={busy}
-              onClick={() => void act(async () => detail.setData(await analysisService.cancel(a.id)))}>Annulla</button>)}
-          {(a.status === "FAILED" || a.status === "CANCELLED") && (
-            <button className="button button--small" disabled={busy}
-              onClick={() => void act(async () => detail.setData(await analysisService.retry(a.id)))}>Rilancia</button>)}
+              onClick={() => void act(async () => detail.setData(await analysisService.cancel(a.id)))}>Interrompi</button>)}
           {!active && <button className="button button--small button--danger" disabled={busy} onClick={() => void remove()}>Elimina</button>}
-        </div>
-      </header>
+        </>}
+      />
 
+      <Journey phase={phase} failed={a.status === "FAILED" || a.status === "CANCELLED"} />
       {error && <ErrorNotice error={error} title="Operazione non riuscita" />}
-      {active && (
-        <section className="card card--padded"><h2>Avanzamento</h2><AnalysisProgress analysis={a} /></section>
-      )}
-      {a.status === "FAILED" && (
-        <section className="notice notice--danger" role="alert">
-          <h2 className="notice__title">Analisi non riuscita{a.stage ? ` (${STAGE_LABELS[a.stage] ?? a.stage})` : ""}</h2>
-          <p>{a.error_message}</p>
-          {a.error_code && <p className="mono muted">codice: {a.error_code}</p>}
-        </section>
-      )}
-      {a.status === "CANCELLED" && <p className="notice notice--info">{a.progress_message}</p>}
+
+      {/* ------------------------------------------------ what to do now */}
+      <section className="next-step">
+        {active && (<>
+          <SectionTitle help={<>Puoi chiudere questa pagina: il lavoro continua sul computer e ritrovi l'analisi in «Le
+            mie analisi». Il sistema lavora su un requisito alla volta.</>}>
+            {a.analysis_requested_at ? "Verifica in corso…" : "Lettura dei documenti in corso…"}</SectionTitle>
+          <AnalysisProgress analysis={a} />
+        </>)}
+        {a.status === "PREPARED" && (<>
+          <SectionTitle help={<>Il sistema ha letto i documenti e ha proposto i requisiti NIS2 che sembrano trattati.
+            Puoi aggiungerne o toglierne con le caselle nell'elenco qui sotto. Poi avvia la verifica: per ogni requisito
+            l'intelligenza artificiale confronta il tuo documento con la normativa.</>}>
+            Adesso: controlla i requisiti proposti e avvia la verifica</SectionTitle>
+          <p>Abbiamo trovato <strong>{s.candidates ?? 0} requisiti pertinenti</strong> su {s.applicable_requirements ?? 0}
+            {" "}applicabili alla tua azienda. Sono già selezionati: se ti va bene, avvia la verifica (circa {minutes} minuti).</p>
+          <div className="actions">{runButton}</div>
+        </>)}
+        {phase === 4 && !active && (<>
+          <SectionTitle help={<>Il report riassume l'esito di ogni requisito, con le prove trovate nel documento, cosa
+            manca e cosa fare. Si apre in una nuova scheda: per il PDF usa «Stampa → Salva come PDF». Il file CSV si apre
+            con Excel.</>}>{a.status === "COMPLETED" ? "Fatto! Il report è pronto" : "Verifica completata"}</SectionTitle>
+          <p>{s.needs_review ? <>Controlla i <strong>{s.needs_review} risultati «da rivedere»</strong> nell'elenco qui sotto:
+            l'ultima parola spetta sempre a una persona.</> : "Tutti i risultati sono stati revisionati."}</p>
+          <div className="actions">
+            {latest && <>
+              <a className="button button--primary button--large" href={latest.html_url} target="_blank" rel="noreferrer">
+                <Icon name="report" /> Apri il report</a>
+              <a className="button" href={`${latest.html_url}&download=true`}>Scarica (HTML/PDF)</a>
+              <a className="button" href={latest.csv_url}>Scarica per Excel (CSV)</a>
+            </>}
+            {!latest && <button className="button button--primary" disabled={busy} onClick={() => void act(async () => {
+              await analysisService.generateReport(a.id);
+              void detail.refresh();
+              void reports.refresh();
+            })}>Crea il report</button>}
+          </div>
+          {latest && <p className="muted small">Versione {latest.version} del {formatDateTime(latest.created_at)}
+            {" "}({REPORT_REASONS[latest.reason]}). Si aggiorna da solo a ogni revisione.
+            {reports.data && reports.data.length > 1 && <> Versioni precedenti: {reports.data.slice(1).map((r) => (
+              <a key={r.id} href={r.html_url} target="_blank" rel="noreferrer"> v{r.version}</a>))}.</>}</p>}
+        </>)}
+        {(a.status === "FAILED" || a.status === "CANCELLED") && (<>
+          <SectionTitle help={<>Se il problema dipende da un servizio non attivo (ad esempio il modello di intelligenza
+            artificiale), controlla «Stato del sistema» nella pagina iniziale e poi riprova.</>}>
+            {a.status === "FAILED" ? "Qualcosa è andato storto" : "Analisi interrotta"}</SectionTitle>
+          <p>{a.status === "FAILED" ? a.error_message : a.progress_message}</p>
+          <div className="actions">
+            <button className="button button--primary" disabled={busy}
+              onClick={() => void act(async () => detail.setData(await analysisService.retry(a.id)))}>Riprova</button>
+          </div>
+        </>)}
+      </section>
+
       {s.warnings && s.warnings.length > 0 && (
-        <section className="notice notice--warning"><ul>{s.warnings.map((w) => <li key={w}>{w}</li>)}</ul></section>
+        <section className="notice notice--warning"><strong>Da sapere:</strong>
+          <ul>{s.warnings.map((w) => <li key={w}>{w}</li>)}</ul></section>
       )}
-      {a.status === "PREPARED" && (
-        <section className="notice notice--info analysis-pending">
-          <h2 className="notice__title">Pre-analisi completata</h2>
-          <p>Documenti elaborati e requisiti pertinenti proposti. Verificare la selezione qui sotto, poi avviare l'analisi
-            requisito per requisito: per ciascuno il sistema recupera le fonti normative dalla Knowledge Base e le evidenze
-            dai documenti, e {a.llm_model} ne valuta la copertura.</p>
-        </section>
-      )}
-      {a.can_run_requirements && (
-        <div className="actions">
-          <button className="button button--primary" disabled={busy}
-            onClick={() => void act(async () => detail.setData(await analysisService.run(a.id)))}>
-            {a.analysis_requested_at ? "Ripeti l'analisi dei requisiti" : "Avvia l'analisi dei requisiti"} ({s.selected ?? 0})
-          </button>
-          <span className="muted small">Circa {Math.max(1, Math.round(((s.selected ?? 0) * 45) / 60))} minuti stimati
-            {a.analysis_requested_at && a.status === "ANALYZED" ? " · i risultati attuali verranno sostituiti" : ""}.</span>
-        </div>
-      )}
-      {(a.status === "ANALYZED" || a.status === "COMPLETED") && (
-        <section className="notice notice--info">
-          <h2 className="notice__title">{a.status === "COMPLETED" ? "Analisi completata" : "Analisi dei requisiti completata"}</h2>
-          <p>{a.progress_message} Ogni esito è verificato dal Requirements Engine; dove il modello era meno prudente è stato
-            corretto (indicato in tabella). Revisionare gli esiti «da rivedere»: la decisione finale spetta a una persona.</p>
-        </section>
-      )}
+
+      {/* ------------------------------------------------ results */}
       {s.findings && Object.keys(s.findings).length > 0 && (
         <div className="summary">
           {(["CONFORME", "PARZIALE", "MANCANTE", "NON_APPLICABILE", "NON_DETERMINABILE"] as const).map((k) => (
@@ -134,36 +171,7 @@ export function AnalysisPage() {
           ))}
           {s.needs_review != null && <div className="summary__item summary__item--warn"><div className="summary__value">{s.needs_review}</div>
             <div className="summary__label">Da rivedere</div></div>}
-          {s.human_reviewed != null && <div className="summary__item"><div className="summary__value">{s.human_reviewed}</div>
-            <div className="summary__label">Revisionati</div></div>}
         </div>
-      )}
-      {(a.status === "COMPLETED" || a.status === "ANALYZED") && (
-        <section className="card card--padded">
-          <div className="card__title-row">
-            <h2>Report</h2>
-            <div className="actions">
-              {reports.data?.[0] && <>
-                <a className="button button--primary" href={reports.data[0].html_url} target="_blank" rel="noreferrer">Apri report</a>
-                <a className="button" href={`${reports.data[0].html_url}&download=true`}>Scarica HTML</a>
-                <a className="button" href={reports.data[0].csv_url}>Scarica CSV (matrice)</a>
-              </>}
-              <button className="button" disabled={busy} onClick={() => void act(async () => {
-                await analysisService.generateReport(a.id);
-                void detail.refresh();
-                void reports.refresh();
-              })}>{reports.data?.length ? "Rigenera" : "Genera report"}</button>
-            </div>
-          </div>
-          {reports.data && reports.data.length === 0 && <p className="muted">Nessun report generato.</p>}
-          {reports.data?.[0] && (
-            <p className="muted small">Versione {reports.data[0].version} del {formatDateTime(reports.data[0].created_at)}
-              {" "}({REPORT_REASONS[reports.data[0].reason]}). Il report si aggiorna automaticamente a ogni revisione; per il PDF
-              aprirlo e usare «Stampa → Salva come PDF».
-              {reports.data.length > 1 && <> Versioni precedenti: {reports.data.slice(1).map((r) => (
-                <a key={r.id} href={r.html_url} target="_blank" rel="noreferrer"> v{r.version}</a>))}.</>}</p>
-          )}
-        </section>
       )}
       {findings.data && findings.data.length > 0 && (
         <FindingsList findings={findings.data} analysisId={a.id}
@@ -176,28 +184,34 @@ export function AnalysisPage() {
           }} />
       )}
 
-      {s.applicable_requirements != null && (
-        <div className="summary">
-          <div className="summary__item"><div className="summary__value">{s.documents_usable}/{s.documents}</div><div className="summary__label">Documenti analizzabili</div></div>
-          <div className="summary__item"><div className="summary__value">{s.chunks}</div><div className="summary__label">Evidenze estratte</div></div>
-          <div className="summary__item"><div className="summary__value">{s.applicable_requirements}</div><div className="summary__label">Requisiti applicabili</div></div>
-          <div className="summary__item"><div className="summary__value">{s.candidates}</div><div className="summary__label">Proposti come pertinenti</div></div>
-          <div className="summary__item"><div className="summary__value">{s.selected}</div><div className="summary__label">Selezionati</div></div>
-          <div className="summary__meta muted">Temi: {s.topics && s.topics.length ? s.topics.map((t) => `${t})`).join(" ") : "—"}</div>
-        </div>
+      {reqs.error && <ErrorNotice error={reqs.error} />}
+      {phase === 2 ? selection : selection && (
+        <details className="card card--padded fold">
+          <summary><strong>Requisiti verificati</strong> <span className="muted">— modifica la selezione e ripeti la verifica</span></summary>
+          {runButton && <div className="actions" style={{ margin: "12px 0" }}>{runButton}</div>}
+          {selection}
+        </details>
       )}
 
-      <h2>Documenti</h2>
+      <div className="section-head">
+        <SectionTitle help={<>I documenti che hai caricato: che tipo di documento sembrano, quali temi di sicurezza
+          trattano (con la frase del documento che lo dimostra) e com'è organizzato il testo.</>}>
+          Documenti analizzati</SectionTitle>
+      </div>
       {a.documents.map((d) => <DocumentPanel key={d.document.id} item={d} />)}
 
-      {reqs.error && <ErrorNotice error={reqs.error} />}
-      {reqs.data && reqs.data.length > 0 && (
-        <RequirementsSelection rows={reqs.data}
-          editable={!!a.prepared_at && ["PREPARED", "ANALYZED", "FAILED", "CANCELLED"].includes(a.status) && !busy} onToggle={(r, v) => void toggle(r, v)} />
-      )}
-
-      <section className="card card--padded">
-        <h2>Tracciabilità</h2>
+      <details className="card card--padded fold">
+        <summary><strong>Dettagli tecnici</strong> <span className="muted">— per chi deve verificare come è stata fatta l'analisi</span></summary>
+        {s.applicable_requirements != null && (
+          <div className="summary">
+            <div className="summary__item"><div className="summary__value">{s.documents_usable}/{s.documents}</div><div className="summary__label">Documenti leggibili</div></div>
+            <div className="summary__item"><div className="summary__value">{s.chunks}</div><div className="summary__label">Passaggi estratti</div></div>
+            <div className="summary__item"><div className="summary__value">{s.applicable_requirements}</div><div className="summary__label">Requisiti applicabili</div></div>
+            <div className="summary__item"><div className="summary__value">{s.candidates}</div><div className="summary__label">Proposti</div></div>
+            <div className="summary__item"><div className="summary__value">{s.selected}</div><div className="summary__label">Selezionati</div></div>
+          </div>
+        )}
+        <h3>Tracciabilità</h3>
         <dl className="props">
           <dt>Modello LLM</dt><dd>{a.llm_model ?? "—"}</dd>
           <dt>Embedding</dt><dd>{a.embedding_model ?? "—"}</dd>
@@ -212,12 +226,28 @@ export function AnalysisPage() {
             `${STAGE_LABELS[k] ?? k}: ${(v / 1000).toFixed(1)} s`).join(" · ") || "—"}
             {a.started_at && ` · avviata ${formatDateTime(a.started_at)}`}{a.prepared_at && ` · pronta ${formatDateTime(a.prepared_at)}`}</dd>
         </dl>
-      </section>
-
-      <section className="card card--padded">
-        <h2>Registro di audit</h2>
+        <h3>Registro delle operazioni (audit)</h3>
         {events.data && <AuditTimeline events={events.data} />}
-      </section>
+      </details>
     </div>
+  );
+}
+
+const JOURNEY = ["Lettura dei documenti", "Scelta dei requisiti", "Verifica", "Report"];
+
+/** Where the analysis is, in four plain steps. */
+function Journey({ phase, failed }: { phase: 1 | 2 | 3 | 4; failed: boolean }) {
+  return (
+    <ol className="journey" aria-label="Avanzamento dell'analisi">
+      {JOURNEY.map((label, i) => {
+        const n = i + 1;
+        const state = n < phase || (n === 4 && phase === 4) ? "done" : n === phase ? (failed ? "failed" : "current") : "todo";
+        return (
+          <li key={label} className={`journey__step journey__step--${state}`} aria-current={n === phase ? "step" : undefined}>
+            <span className="journey__n">{state === "done" ? "✓" : n}</span>{label}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

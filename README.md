@@ -532,6 +532,22 @@ Cosa ha fatto emergere la valutazione (e cosa è stato corretto):
 Limite noto: su evidenze molto sintetiche Qwen tende a essere più severo del necessario (es. backup notturni senza copia
 offline → MANCANTE invece di PARZIALE). L'errore è sempre dal lato prudente e il caso resta nel dataset come riferimento.
 
+## Interfaccia utente
+
+Pensata per chi non è esperto di NIS2 né di intelligenza artificiale:
+
+- **Marchio Globsit**: logo (dal sito ufficiale globsit.com, in `frontend/public/brand/`; la variante per sfondo scuro è
+  ricavata dal logo originale mantenendo i colori del marchio) e palette bianco / nero / arancione, anche nel report
+  stampabile. L'arancione pieno (#EC8219) è usato per pulsanti ed evidenze; per testi e link su bianco una tonalità più
+  scura, per la leggibilità (contrasto WCAG AA).
+- **Tema chiaro / scuro**: pulsante in basso nella barra laterale; la scelta resta memorizzata nel browser (al primo
+  accesso segue l'impostazione del sistema).
+- **Linguaggio semplice**: voci di menu per compiti («Nuova analisi», «Le mie analisi», «Report», «Normativa»,
+  «Requisiti NIS2»); pagina iniziale con i 3 passi e il loro stato; analisi guidata da una barra dei passi e da un
+  riquadro «cosa fare adesso»; i dettagli tecnici (tracciabilità, audit, parser) sono chiusi in sezioni «Dettagli tecnici».
+- **Suggerimenti «?»**: accanto al titolo di ogni pagina e delle sezioni principali; si aprono passando il mouse o con la
+  tastiera (Tab) e spiegano in breve a cosa serve la sezione.
+
 ## Troubleshooting
 
 | Sintomo | Causa / rimedio |

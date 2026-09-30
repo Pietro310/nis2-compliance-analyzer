@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { ErrorNotice } from "../components/common/ErrorNotice";
+import { PageHeader } from "../components/common/PageHeader";
 import { StatusBadge } from "../components/status/StatusBadge";
 import { useResource } from "../hooks/useResource";
 import { analysisService } from "../services/analysisService";
@@ -15,11 +16,14 @@ export function HistoryPage() {
   const done = (list.data ?? []).filter((a) => a.status === "COMPLETED" || a.status === "ANALYZED");
   return (
     <div className="page">
-      <header className="page__header">
-        <div><h1>Storico analisi</h1><p className="muted">Analisi concluse, con esiti e report.</p></div>
-      </header>
+      <PageHeader title="Report"
+        subtitle="Le analisi concluse, con il riepilogo dei risultati e il report da aprire o scaricare."
+        help={<>Qui trovi l'archivio delle analisi terminate. Per ciascuna vedi quanti requisiti sono risultati
+          conformi, parziali o mancanti e quanti aspettano ancora il controllo di una persona. «Apri» mostra il
+          report completo, stampabile anche in PDF.</>} />
       {list.error && <ErrorNotice error={list.error} />}
-      {list.data && done.length === 0 && <p className="notice notice--info">Nessuna analisi conclusa.</p>}
+      {list.data && done.length === 0 && <section className="empty-state"><p>Nessuna analisi conclusa per ora.</p>
+        <Link className="button button--primary" to="/analyses/new">Avvia un'analisi</Link></section>}
       {done.length > 0 && (
         <section className="card">
           <table className="table table--hover">

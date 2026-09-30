@@ -3,14 +3,14 @@ import { Link, useNavigate } from "react-router-dom";
 import { MultiFileDropzone } from "../components/analysis/MultiFileDropzone";
 import { ErrorNotice } from "../components/common/ErrorNotice";
 import { Field } from "../components/common/Field";
-import { StatusBadge } from "../components/status/StatusBadge";
+import { PageHeader, SectionTitle } from "../components/common/PageHeader";
 import { useResource } from "../hooks/useResource";
 import { analysisService } from "../services/analysisService";
 import { ApiError } from "../services/apiClient";
 import type { CompanyDocument, CompanyDocumentType } from "../types/analysis";
 import type { EntityType } from "../types/knowledge";
 import { formatBytes, splitList } from "../utils/format";
-import { DOCUMENT_TYPE_LABELS, ENTITY_LABELS } from "../utils/labels";
+import { DOCUMENT_TYPE_LABELS } from "../utils/labels";
 
 interface UploadItem {
   key: string;
@@ -88,59 +88,54 @@ export function NewAnalysisPage() {
     }
   };
 
+  const blocked = !!r && !r.ready;
   return (
     <div className="page">
-      <header className="page__header">
-        <div>
-          <h1>Nuova analisi</h1>
-          <p className="muted">Carica uno o più documenti aziendali (politiche, procedure, piani, registri). Il sistema
-            li elabora localmente, ne rileva struttura e temi e propone i requisiti NIS2 pertinenti, che potrai
-            confermare prima dell'analisi requisito per requisito.</p>
-        </div>
-      </header>
+      <PageHeader
+        title="Nuova analisi"
+        subtitle={<>In tre semplici passi: carica i documenti della tua azienda, indica che tipo di soggetto NIS2
+          siete e avvia. Il sistema li legge e ti propone i requisiti da verificare: potrai controllarli prima della
+          verifica vera e propria.</>}
+        help={<>Da qui parte ogni verifica. Carica uno o più documenti aziendali (ad esempio una politica di
+          sicurezza o una procedura di gestione degli incidenti). I file restano su questo computer e non vengono
+          mai inviati all'esterno.</>}
+      />
 
       {readiness.error && <ErrorNotice error={readiness.error} />}
-      {r && !r.ready && (
+      {blocked && (
         <section className="notice notice--warning">
-          <h2 className="notice__title">Knowledge Base non configurata</h2>
-          <ul>{r.issues.map((i) => <li key={i}>{i}</li>)}</ul>
-          <ol>
-            <li>carica le fonti normative in <Link to="/kb">Knowledge Base</Link>;</li>
-            <li>attendi che siano indicizzate e verificane lo stato;</li>
-            <li>importa il <Link to="/requirements">Catalogo requisiti</Link>;</li>
-            <li>torna qui per avviare l'analisi.</li>
-          </ol>
+          <h2 className="notice__title">La piattaforma non è ancora pronta</h2>
+          <p>Prima di analizzare un documento servono la normativa di riferimento e l'elenco dei requisiti:</p>
+          <ul>{r.issues.map((x) => <li key={x}>{x}</li>)}</ul>
+          <p><Link to="/" className="button button--small">Vai alla pagina iniziale e segui i passi</Link></p>
         </section>
-      )}
-      {r?.ready && (
-        <p className="muted small">Knowledge Base: {r.kb_usable_sources} fonti utilizzabili (impronta{" "}
-          <span className="mono">{r.kb_fingerprint}</span>) · catalogo: {r.catalog_active} requisiti attivi ·
-          modello {r.llm_model} · embedding {r.embedding_model}</p>
       )}
       {error && <ErrorNotice error={error} title="Operazione non riuscita" />}
 
       <section className="card card--padded">
-        <h2>1. Documenti</h2>
-        <MultiFileDropzone onFiles={(f) => void addFiles(f)} disabled={busy} maxSizeMb={r?.max_upload_size_mb ?? 50} />
+        <SectionTitle help={<>Formati accettati: PDF, Word (.docx), Excel (.xlsx), testo (.txt, .md). Il sistema
+          controlla che ogni file sia davvero del tipo indicato; file protetti da password o con macro vengono
+          rifiutati per sicurezza. Se sai che tipo di documento è (politica, procedura…) puoi indicarlo: aiuta la
+          valutazione, altrimenti lo propone il sistema.</>}>
+          <span className="step-num">1</span> Carica i documenti</SectionTitle>
+        <MultiFileDropzone onFiles={(f) => void addFiles(f)} disabled={busy || blocked} maxSizeMb={r?.max_upload_size_mb ?? 50} />
         {items.length > 0 && (
           <table className="table">
-            <thead><tr><th>File</th><th>Esito caricamento</th><th>Tipologia (se nota)</th><th /></tr></thead>
+            <thead><tr><th>File</th><th>Stato</th><th>Che documento è? (facoltativo)</th><th /></tr></thead>
             <tbody>
               {items.map((x) => (
                 <tr key={x.key}>
-                  <td>{x.doc?.filename ?? x.name}<div className="muted small">{formatBytes(x.size)}
-                    {x.doc && <> · {x.doc.file_format.toUpperCase()} · sha256 <span className="mono">{x.doc.checksum_sha256.slice(0, 12)}…</span></>}
-                  </div></td>
+                  <td>{x.doc?.filename ?? x.name}<div className="muted small">{formatBytes(x.size)}</div></td>
                   <td>
-                    {x.state === "uploading" && <StatusBadge status="PARSING" title="Caricamento e verifica" />}
-                    {x.state === "uploaded" && <StatusBadge status="UPLOADED" />}
-                    {x.state === "error" && <><StatusBadge status="FAILED" />
+                    {x.state === "uploading" && <span className="badge badge--info">Caricamento…</span>}
+                    {x.state === "uploaded" && <span className="badge badge--success">Pronto</span>}
+                    {x.state === "error" && <><span className="badge badge--danger">Non accettato</span>
                       <div className="small">{x.error?.message}</div></>}
                   </td>
                   <td>
                     {x.state === "uploaded" && (
                       <select value={x.declaredType} onChange={(e) => patch(x.key, { declaredType: e.target.value as CompanyDocumentType | "" })}>
-                        <option value="">Non indicata (la propone il sistema)</option>
+                        <option value="">Non lo so (lo propone il sistema)</option>
                         {Object.entries(DOCUMENT_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                     )}
@@ -156,28 +151,51 @@ export function NewAnalysisPage() {
       </section>
 
       <section className="card card--padded">
-        <h2>2. Contesto e profilo di applicabilità</h2>
-        <div className="form-grid">
-          <Field label="Profilo di applicabilità *" hint="Determina quali requisiti del catalogo si applicano.">
-            <select value={entityType} onChange={(e) => setEntityType(e.target.value as EntityType | "")}>
-              <option value="">Selezionare…</option>
-              {(Object.keys(ENTITY_LABELS) as EntityType[]).map((e) => (
-                <option key={e} value={e}>{ENTITY_LABELS[e]}{r ? ` (${r.catalog_by_entity_type[e] ?? 0} requisiti)` : ""}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Azienda"><input value={company} onChange={(e) => setCompany(e.target.value)} maxLength={200} /></Field>
-          <Field label="Progetto"><input value={project} onChange={(e) => setProject(e.target.value)} maxLength={200} /></Field>
-          <Field label="Titolo dell'analisi" hint="Facoltativo: se vuoto si usa progetto, azienda o nome file.">
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></Field>
-          <Field label="Settori" hint="Facoltativo, separati da virgola.">
-            <input value={sectors} onChange={(e) => setSectors(e.target.value)} /></Field>
-          <Field label="Note" wide><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></Field>
+        <SectionTitle help={<>La normativa NIS2 prevede obblighi diversi per i soggetti <b>essenziali</b> e
+          <b> importanti</b>: i primi hanno qualche requisito in più. La categoria è indicata nella comunicazione
+          ricevuta dall'Agenzia per la Cybersicurezza Nazionale (ACN) dopo la registrazione. Se non la conosci,
+          chiedila al referente NIS2 della tua azienda.</>}>
+          <span className="step-num">2</span> Che tipo di soggetto NIS2 è la tua azienda?</SectionTitle>
+        <div className="choice-grid" role="radiogroup" aria-label="Tipo di soggetto NIS2">
+          {([["importante", "Soggetto importante", "La categoria più diffusa, con obblighi di base."],
+             ["essenziale", "Soggetto essenziale", "Settori critici o aziende di grandi dimensioni: obblighi più estesi."]] as const)
+            .map(([value, label, text]) => (
+              <label key={value} className={`choice${entityType === value ? " choice--selected" : ""}`}>
+                <input type="radio" name="entity" value={value} checked={entityType === value}
+                  onChange={() => setEntityType(value)} />
+                <span><strong>{label}</strong><span className="muted small">{text}
+                  {r ? ` ${r.catalog_by_entity_type[value] ?? 0} requisiti da considerare.` : ""}</span></span>
+              </label>
+            ))}
         </div>
+        <details className="more-fields">
+          <summary>Altre informazioni (facoltative): azienda, progetto, titolo, note</summary>
+          <div className="form-grid">
+            <Field label="Azienda"><input value={company} onChange={(e) => setCompany(e.target.value)} maxLength={200} /></Field>
+            <Field label="Progetto"><input value={project} onChange={(e) => setProject(e.target.value)} maxLength={200} /></Field>
+            <Field label="Titolo dell'analisi" hint="Se vuoto si usa progetto, azienda o nome del file.">
+              <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></Field>
+            <Field label="Settori" hint="Separati da virgola.">
+              <input value={sectors} onChange={(e) => setSectors(e.target.value)} /></Field>
+            <Field label="Note" wide><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} /></Field>
+          </div>
+        </details>
+      </section>
+
+      <section className="card card--padded">
+        <SectionTitle help={<>Dopo l'avvio il sistema legge i documenti e individua i requisiti pertinenti: di
+          solito serve meno di un minuto per documento. Poi ti mostrerà l'elenco da confermare. Puoi chiudere la
+          pagina: il lavoro continua e ritrovi tutto in «Le mie analisi».</>}>
+          <span className="step-num">3</span> Avvia</SectionTitle>
         <div className="form__actions">
-          <button className="button button--primary" disabled={!canStart} onClick={() => void start()}>
-            {busy ? "Avvio…" : "Avvia analisi"}</button>
-          {!entityType && uploaded.length > 0 && <span className="muted small">Selezionare il profilo di applicabilità.</span>}
+          <button className="button button--primary button--large" disabled={!canStart} onClick={() => void start()}>
+            {busy ? "Avvio…" : "Avvia l'analisi"}</button>
+          {!canStart && !busy && (
+            <span className="muted">
+              {uploaded.length === 0 ? "Carica almeno un documento." : !entityType ? "Scegli il tipo di soggetto." :
+                uploading ? "Attendi la fine del caricamento." : ""}
+            </span>
+          )}
         </div>
       </section>
     </div>

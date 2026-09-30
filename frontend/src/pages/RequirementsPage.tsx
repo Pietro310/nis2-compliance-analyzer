@@ -9,6 +9,7 @@ import { ApiError } from "../services/apiClient";
 import { PROPOSE_JOB, type RequirementFilters, requirementsService } from "../services/requirementsService";
 import type { CatalogImport } from "../types/requirements";
 import { formatDateTime } from "../utils/format";
+import { HelpTip } from "../components/common/HelpTip";
 
 const FUNCTIONS: [string, string][] = [["GV", "Governo"], ["ID", "Identificazione"], ["PR", "Protezione"],
   ["DE", "Rilevamento"], ["RS", "Risposta"], ["RC", "Ripristino"]];
@@ -44,18 +45,26 @@ export function RequirementsPage() {
     <div className="page">
       <header className="page__header">
         <div>
-          <h1>Catalogo requisiti</h1>
-          <p className="muted">Un requisito per ogni punto delle misure ACN e per ogni tipo di incidente significativo.
-            Testo e citazioni sono importati dalle fonti ufficiali; gli elementi obbligatori vanno validati da una persona.</p>
+          <h1 className="page__title">Requisiti NIS2 <HelpTip>L'elenco completo di ciò che la normativa chiede, un
+            requisito per ogni punto delle misure di sicurezza ACN. Viene creato automaticamente dai documenti ufficiali
+            con «Aggiorna dalla normativa». Per ogni requisito si possono definire gli «elementi obbligatori» (le cose
+            precise da trovare nei documenti): l'IA può proporli, ma diventano affidabili solo dopo che una persona li
+            conferma.</HelpTip></h1>
+          <p className="page__subtitle">Cosa chiede la normativa, punto per punto. Testi e riferimenti arrivano dai
+            documenti ufficiali.</p>
         </div>
         <div className="actions">
           <button className="button" disabled={busy} onClick={() => void act(async () => setReport(await requirementsService.importCatalog()))}>
-            Aggiorna dal Knowledge Base
+            Aggiorna dalla normativa
           </button>
-          <button className="button button--primary" disabled={busy || !!activeJob}
+          <button className="button" disabled={busy || !!activeJob}
             title="Propone elementi per i requisiti che non ne hanno (mai quelli già validati)"
-            onClick={() => void act(() => requirementsService.propose({ only_missing: true, entity_type: filters.entity_type }))}>
-            Proponi elementi mancanti (AI)
+            onClick={() => void act(async () => {
+              if (!window.confirm("L'IA proporrà gli elementi per tutti i requisiti che ne sono privi: può richiedere "
+                + "circa un'ora, un requisito alla volta. Le proposte andranno poi confermate da una persona. Procedere?")) return;
+              await requirementsService.propose({ only_missing: true, entity_type: filters.entity_type });
+            })}>
+            Proponi elementi con l'IA
           </button>
         </div>
       </header>
@@ -72,7 +81,7 @@ export function RequirementsPage() {
       )}
       {(activeJob || lastJob) && (
         <section className="card card--padded">
-          <h2>Proposta elementi (AI)</h2>
+          <h2 className="section-title">Proposta elementi con l'IA <HelpTip>L'intelligenza artificiale scompone i requisiti nei singoli obblighi da cercare nei documenti. Le proposte vanno poi confermate da una persona nella scheda di ogni requisito.</HelpTip></h2>
           <p className="muted small">Circa 20–90 secondi per requisito sul Mac mini; un'inferenza alla volta. Le proposte restano
             "da validare" finché una persona non le conferma.</p>
           <JobProgress job={(activeJob ?? lastJob)!}

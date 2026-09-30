@@ -16,6 +16,7 @@ import type { KnowledgeSourceDetail, SourceMetadataInput, VersionMetadataInput }
 import { PENDING_STATUSES } from "../types/knowledge";
 import { AUTHORITY_HELP, entityLabel, SOURCE_TYPE_LABELS } from "../utils/labels";
 import { formatDateTime } from "../utils/format";
+import { HelpTip } from "../components/common/HelpTip";
 
 const toInput = (d: KnowledgeSourceDetail): SourceMetadataInput => ({
   title: d.title, issuer: d.issuer, source_type: d.source_type, document_type: d.document_type,
@@ -86,8 +87,10 @@ export function KnowledgeSourcePage() {
     <div className="page">
       <header className="page__header">
         <div>
-          <p className="breadcrumb"><Link to="/kb">Knowledge Base</Link> ›</p>
-          <h1>{d.title}</h1>
+          <p className="breadcrumb"><Link to="/kb">← Normativa</Link></p>
+          <h1 className="page__title">{d.title} <HelpTip>La scheda di un documento ufficiale: a cosa si applica, le sue
+            versioni, il testo estratto e come è stato suddiviso per la ricerca. Da qui puoi caricarne una nuova
+            versione, disattivarlo (non verrà più usato nelle verifiche) o eliminarlo.</HelpTip></h1>
           <p className="mono muted">{d.document_id} <StatusBadge status={d.status} /></p>
         </div>
         <div className="actions">
@@ -113,7 +116,7 @@ export function KnowledgeSourcePage() {
 
       <section className="card card--padded">
         <div className="card__title-row">
-          <h2>Metadati</h2>
+          <h2 className="section-title">Informazioni sul documento <HelpTip>Chi lo ha emesso, a quali soggetti si applica e quanto è vincolante. Si possono modificare.</HelpTip></h2>
           {!editing && <button className="button button--small" onClick={() => setEditing(toInput(d))}>Modifica</button>}
         </div>
         {editing ? (
@@ -142,7 +145,7 @@ export function KnowledgeSourcePage() {
 
       <section className="card">
         <div className="card__header">
-          <h2>Versioni</h2>
+          <h2 className="section-title">Versioni <HelpTip>Tutte le versioni caricate di questo documento. Solo quella «in uso» viene consultata nelle verifiche; le altre restano per lo storico.</HelpTip></h2>
           {!newVersion && (
             <button className="button button--small" onClick={() => setNewVersion({ version: "", publication_date: null,
               effective_date: null, expiration_date: null, notes: null })}>Carica nuova versione</button>
@@ -183,7 +186,7 @@ export function KnowledgeSourcePage() {
       )}
 
       <section className="card card--padded">
-        <h2>Registro attività</h2>
+        <h2 className="section-title">Registro attività <HelpTip>Tutto ciò che è stato fatto su questo documento (caricamenti, elaborazioni, modifiche), con data e ora.</HelpTip></h2>
         {events.data && <AuditTimeline events={events.data} />}
       </section>
     </div>

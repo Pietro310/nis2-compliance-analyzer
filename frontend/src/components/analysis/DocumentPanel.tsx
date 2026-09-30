@@ -1,6 +1,7 @@
 import type { AnalysisDocument } from "../../types/analysis";
 import { formatBytes, formatDateTime } from "../../utils/format";
 import { DOCUMENT_TYPE_LABELS } from "../../utils/labels";
+import { HelpTip } from "../common/HelpTip";
 import { StatusBadge } from "../status/StatusBadge";
 
 const typeLabel = (t: string | null | undefined) =>
@@ -20,43 +21,30 @@ export function DocumentPanel({ item }: { item: AnalysisDocument }) {
         </div>
       </div>
       {d.status_message && <p className="notice notice--warning">{d.status_message}</p>}
-      <dl className="props">
-        <dt>File</dt>
-        <dd>{d.file_format.toUpperCase()} · {formatBytes(d.size_bytes)} · sha256 <span className="mono">{d.checksum_sha256.slice(0, 16)}…</span>
-          {!d.file_available && <span className="muted"> · originale eliminato (conservazione)</span>}</dd>
-        <dt>Estrazione</dt>
-        <dd>{d.parser_name ? `${d.parser_name} v${d.parser_version}` : "—"}
-          {d.page_count != null && ` · ${d.page_count} pagine`} · {d.section_count ?? 0} sezioni · {d.block_count ?? 0} blocchi
-          {d.table_count ? ` · ${d.table_count} tabelle` : ""} · {d.chunk_count ?? 0} evidenze
-          <span className="muted small"> · {formatDateTime(d.parsed_at)}</span></dd>
-        {d.detected_title && <><dt>Titolo rilevato</dt><dd>{d.detected_title}</dd></>}
-        <dt>Tipologia</dt>
-        <dd>
-          <strong>{typeLabel(item.effective_type)}</strong>
-          {item.declared_type && <span className="tag tag--human">dichiarata</span>}
-          {c?.document_type && (
-            <span className="muted small"> · proposta dal modello: {typeLabel(c.document_type)} (confidenza {c.confidence})</span>
-          )}
-          {c?.rationale && <div className="muted small">{c.rationale}</div>}
-          {c?.error && <div className="small">Classificazione non riuscita: {c.error}</div>}
-        </dd>
-      </dl>
-
+      <p className="doc-type">
+        <span className="muted">Tipo di documento:</span> <strong>{typeLabel(item.effective_type)}</strong>
+        {item.declared_type && <span className="tag tag--human">indicato da te</span>}
+        {!item.declared_type && c?.document_type && <span className="tag tag--ai">proposto dal sistema</span>}
+      </p>
+      {c?.rationale && <p className="muted small">{c.rationale}</p>}
+      {c?.error && <p className="small">Non è stato possibile capire il tipo di documento: {c.error}</p>}
       {c?.topics && (
         <>
-          <h4>Temi individuati</h4>
-          {c.topics.length === 0 && <p className="muted small">Nessun tema con citazione verificata.</p>}
+          <h4 className="section-title">Di cosa parla <HelpTip>I temi di sicurezza NIS2 trattati nel documento. Per
+            ognuno il sistema riporta la frase del documento che lo dimostra: se la frase non esiste davvero nel testo,
+            il tema viene scartato.</HelpTip></h4>
+          {c.topics.length === 0 && <p className="muted small">Nessun tema di sicurezza riconosciuto con certezza.</p>}
           <ul className="elements">
             {c.topics.map((t) => (
               <li key={t.letter} className="element">
-                <strong>{t.domain}</strong> <span className="tag tag--ai">AI · citazione verificata</span>
+                <strong>{t.domain}</strong> <span className="tag tag--ai">frase verificata</span>
                 <blockquote className="quote">«{t.evidence_quote}»</blockquote>
                 <div className="muted small">{t.location?.citation ?? "posizione non determinata"}</div>
               </li>
             ))}
           </ul>
           {c.rejected_topics && c.rejected_topics.length > 0 && (
-            <details className="small"><summary>Temi scartati dal controllo di grounding ({c.rejected_topics.length})</summary>
+            <details className="small"><summary>Temi scartati perché la frase citata non è nel documento ({c.rejected_topics.length})</summary>
               <ul>{c.rejected_topics.map((t, i) => <li key={i}><code>{t.domain}</code> – {t.reason}: «{t.evidence_quote}»</li>)}</ul>
             </details>
           )}
@@ -66,24 +54,39 @@ export function DocumentPanel({ item }: { item: AnalysisDocument }) {
         </>
       )}
 
+      <details className="tech-details">
+        <summary>Dettagli tecnici del documento</summary>
+        <dl className="props">
+          <dt>File</dt>
+          <dd>{d.file_format.toUpperCase()} · {formatBytes(d.size_bytes)} · sha256 <span className="mono">{d.checksum_sha256.slice(0, 16)}…</span>
+            {!d.file_available && <span className="muted"> · originale eliminato (conservazione)</span>}</dd>
+          <dt>Estrazione</dt>
+          <dd>{d.parser_name ? `${d.parser_name} v${d.parser_version}` : "—"}
+            {d.page_count != null && ` · ${d.page_count} pagine`} · {d.section_count ?? 0} sezioni · {d.block_count ?? 0} blocchi
+            {d.table_count ? ` · ${d.table_count} tabelle` : ""} · {d.chunk_count ?? 0} passaggi
+            <span className="muted small"> · {formatDateTime(d.parsed_at)}</span></dd>
+          {d.detected_title && <><dt>Titolo rilevato</dt><dd>{d.detected_title}</dd></>}
+          {c?.document_type && <><dt>Tipo proposto</dt><dd>{typeLabel(c.document_type)} (confidenza {c.confidence})</dd></>}
+        </dl>
       {s && (
-        <details>
-          <summary>Struttura del documento ({s.heading_count} intestazioni, profondità {s.max_depth}, ~{s.token_estimate} token)</summary>
-          {s.warnings.map((w) => <p key={w} className="notice notice--warning small">{w}</p>)}
-          <ul className="outline">
-            {s.outline.map((o) => (
-              <li key={o.id} style={{ paddingLeft: `${(o.level - 1) * 1.2}rem` }}>
-                {o.number && <span className="mono">{o.number} </span>}{o.title}
-                <span className="muted small"> · {o.blocks} blocchi · {o.citation}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {d.warnings.length > 0 && (
-        <details className="small"><summary>Avvisi del parser ({d.warnings.length})</summary>
-          <ul>{d.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>
-      )}
+          <details>
+            <summary>Struttura del documento ({s.heading_count} intestazioni, profondità {s.max_depth}, ~{s.token_estimate} token)</summary>
+            {s.warnings.map((w) => <p key={w} className="notice notice--warning small">{w}</p>)}
+            <ul className="outline">
+              {s.outline.map((o) => (
+                <li key={o.id} style={{ paddingLeft: `${(o.level - 1) * 1.2}rem` }}>
+                  {o.number && <span className="mono">{o.number} </span>}{o.title}
+                  <span className="muted small"> · {o.blocks} blocchi · {o.citation}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {d.warnings.length > 0 && (
+          <details className="small"><summary>Avvisi del parser ({d.warnings.length})</summary>
+            <ul>{d.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>
+        )}
+    </details>
     </section>
   );
 }

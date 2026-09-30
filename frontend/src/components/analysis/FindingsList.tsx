@@ -5,6 +5,8 @@ import { ApiError } from "../../services/apiClient";
 import type { AssessmentStatus, Evidence, Finding } from "../../types/analysis";
 import { formatDateTime } from "../../utils/format";
 import { ErrorNotice } from "../common/ErrorNotice";
+import { HelpTip } from "../common/HelpTip";
+import { SectionTitle } from "../common/PageHeader";
 import { StatusBadge } from "../status/StatusBadge";
 
 const FILTERS: [string, string][] = [
@@ -43,9 +45,11 @@ function EngineBlock({ f }: { f: Finding }) {
   const total = e.elements.length;
   return (
     <div className={`notice ${e.status_changed ? "notice--warning" : "notice--info"} small`}>
-      <strong>Requirements Engine v{e.version}:</strong>{" "}
-      modello <StatusBadge status={e.llm_status} /> · verifica elementi <StatusBadge status={e.engine_status} /> ·
-      esito finale <StatusBadge status={e.final_status} />
+      <strong>Controllo automatico</strong> <HelpTip>Dopo l'intelligenza artificiale, un controllo a regole fisse
+        verifica che ogni obbligo dato per presente sia davvero dimostrato da un passaggio del documento. Se l'esito
+        dell'IA era troppo ottimista, viene corretto in modo prudente (mai il contrario).</HelpTip>{" "}
+      IA <StatusBadge status={e.llm_status} /> · controllo <StatusBadge status={e.engine_status} /> ·
+      esito <StatusBadge status={e.final_status} /> <span className="muted">(v{e.version})</span>
       <div>Copertura: {total ? Object.entries(e.coverage).map(([k, n]) => `${n} ${COVERAGE_LABELS[k] ?? k}`).join(", ") : "nessun elemento"}
         {` su ${total} elementi richiesti`}
         {f.llm_confidence != null && f.confidence != null && f.llm_confidence !== f.confidence &&
@@ -85,7 +89,8 @@ function ReviewBox({ f, analysisId, editable, onChange }: {
   };
   return (
     <section className="review">
-      <h4>Revisione umana</h4>
+      <h4 className="section-title">La tua decisione <HelpTip>Sei tu ad avere l'ultima parola: conferma l'esito se sei
+        d'accordo, oppure modificalo spiegando il motivo. Ogni scelta viene registrata e il report si aggiorna da solo.</HelpTip></h4>
       {error && <ErrorNotice error={error} />}
       {f.review_status === "pending"
         ? <p className="muted small">Non ancora revisionato. L'esito finale resta quello verificato automaticamente finché una
@@ -141,18 +146,20 @@ function FindingDetail({ f, analysisId, editable, onChange }: {
       <ReviewBox f={f} analysisId={analysisId} editable={editable} onChange={onChange} />
       <div className="split">
         <section>
-          <h4>Requisito e fonte normativa</h4>
+          <h4>Cosa chiede la normativa</h4>
           <p className="requirement-text small">{f.requirement_text}</p>
           {f.regulatory_evidence.length ? <ul className="elements">{f.regulatory_evidence.map((e) => <EvidenceItem key={e.ref + e.quote} e={e} />)}</ul>
             : <p className="muted small">Nessuna citazione normativa verificata.</p>}
         </section>
         <section>
-          <h4>Evidenze nel documento aziendale</h4>
+          <h4>Cosa abbiamo trovato nel tuo documento</h4>
           {f.company_evidence.length ? <ul className="elements">{f.company_evidence.map((e) => <EvidenceItem key={e.ref + e.quote} e={e} />)}</ul>
             : <p className="muted small">Nessuna evidenza aziendale verificata.</p>}
         </section>
       </div>
-      <h4>Elementi <span className="muted small">({ELEMENTS_SOURCE[f.elements_source]})</span></h4>
+      <h4 className="section-title">Punto per punto <HelpTip>Il requisito scomposto nei singoli obblighi, con l'esito di
+        ciascuno: Presente, Parziale o Mancante, e il riferimento al passaggio del documento (E1, E2…) che lo dimostra.
+        </HelpTip> <span className="muted small">({ELEMENTS_SOURCE[f.elements_source]})</span></h4>
       <table className="table">
         <thead><tr><th>Elemento</th><th>Esito</th><th>Evidenze</th><th>Nota</th></tr></thead>
         <tbody>{f.elements.map((el) => (
@@ -164,9 +171,11 @@ function FindingDetail({ f, analysisId, editable, onChange }: {
             <td className="small">{el.note || "—"}</td>
           </tr>))}</tbody>
       </table>
-      {f.corrective_actions.length > 0 && (<><h4>Azioni correttive</h4><ul>{f.corrective_actions.map((x) => <li key={x}>{x}</li>)}</ul></>)}
+      {f.corrective_actions.length > 0 && (<><h4>Cosa fare</h4><ul>{f.corrective_actions.map((x) => <li key={x}>{x}</li>)}</ul></>)}
       {f.suggested_text && (
-        <><h4>Testo suggerito</h4>
+        <><h4 className="section-title">Testo da aggiungere al documento <HelpTip>Una proposta di paragrafo da inserire nel
+          tuo documento per colmare la lacuna. Le parti tra [PARENTESI QUADRE] vanno completate da voi: il sistema non
+          inventa mai nomi, date o frequenze.</HelpTip></h4>
           <p className="muted small">Proposta da adattare: i dati tra [PARENTESI QUADRE] vanno definiti dall'organizzazione.</p>
           <pre className="pre suggested">{f.suggested_text}</pre></>
       )}
@@ -200,19 +209,23 @@ export function FindingsList({ findings, analysisId, editable, onChange }: {
     <section className="card">
       <div className="card__header">
         <div className="card__title-row">
-          <h2>Esito per requisito</h2>
+          <SectionTitle help={<>Per ogni requisito verificato trovi l'esito: <b>Conforme</b> = il documento lo
+            soddisfa del tutto; <b>Parziale</b> = in parte, qualcosa manca; <b>Mancante</b> = il documento non lo
+            tratta; <b>Non applicabile</b> = non riguarda la tua azienda; <b>Non determinabile</b> = le informazioni
+            non bastano per decidere. Clicca una riga per vedere le prove, cosa manca, le azioni consigliate e un
+            testo da aggiungere al documento. «Da rivedere» = serve il controllo di una persona.</>}>
+            Risultati per requisito</SectionTitle>
           <div className="segmented">
             {FILTERS.map(([k, l]) => (
               <button key={k} className={filter === k ? "active" : ""} onClick={() => setFilter(k)}>{l} ({count(k)})</button>
             ))}
           </div>
         </div>
-        <p className="muted small">Valutazione automatizzata di supporto alla gap analysis, da sottoporre a revisione umana:
-          non costituisce una certificazione di conformità. Le citazioni sono verificate alla lettera; le posizioni sono
-          ricavate dal sistema.</p>
+        <p className="muted small">Clicca un requisito per il dettaglio. È una valutazione automatica di supporto: non è una
+          certificazione e va confermata da una persona.</p>
       </div>
       <table className="table table--hover findings-table">
-        <thead><tr><th>Requisito</th><th>Esito</th><th>Elementi mancanti</th><th>Azione correttiva</th></tr></thead>
+        <thead><tr><th>Requisito</th><th>Esito</th><th>Cosa manca</th><th>Cosa fare</th></tr></thead>
         <tbody>
           {visible.map((f) => (
             <Fragment key={f.id}>

@@ -13,11 +13,13 @@ review, never a legal certification of compliance.
 
 from __future__ import annotations
 
+import base64
 import csv
 import io
 from collections import Counter
 from datetime import datetime
 from html import escape
+from pathlib import Path
 from typing import Any
 
 from app.models.analysis import Analysis, Finding
@@ -134,20 +136,25 @@ _CSS = """
 body{font:14px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c2330;margin:32px auto;max-width:1100px;
 padding:0 24px;background:#fff}
 h1{font-size:24px;margin:0 0 4px}
-h2{font-size:18px;margin:32px 0 10px;border-bottom:2px solid #1f4f9a;padding-bottom:4px}
+h2{font-size:18px;margin:32px 0 10px;border-bottom:2px solid #ec8219;padding-bottom:4px}
 h3{font-size:15px;margin:0 0 6px}table{border-collapse:collapse;width:100%;font-size:12.5px}
 th,td{border:1px solid #d6dbe3;padding:6px 8px;vertical-align:top;text-align:left}th{background:#f1f4f8}
-.muted{color:#5b6576}.small{font-size:12px}.disclaimer{background:#fff7e0;border:1px solid #e8c766;padding:10px 12px;
+.muted{color:#5b6576}.small{font-size:12px}.disclaimer{background:#fff4e8;border:1px solid #ec8219;padding:10px 12px;
 border-radius:6px}.badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600}
 .CONFORME{background:#dcf3e3;color:#1c6b37}.PARZIALE{background:#fff1cc;color:#8a5a00}.MANCANTE{background:#fbe0e0;
 color:#9b1c1c}.NON_APPLICABILE,.NON_DETERMINABILE{background:#e9ecf1;color:#3d4757}.kpis{display:flex;gap:10px;
 flex-wrap:wrap}.kpi{border:1px solid #d6dbe3;border-radius:6px;padding:8px 14px;min-width:110px}.kpi b{display:block;
 font-size:22px}.finding{border:1px solid #d6dbe3;border-radius:6px;padding:12px 14px;margin:0 0 14px;
 page-break-inside:avoid}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}blockquote{margin:4px 0 2px;
-padding-left:10px;border-left:3px solid #9fb3d9;font-style:italic}pre{white-space:pre-wrap;background:#f6f8fb;
+padding-left:10px;border-left:3px solid #ec8219;font-style:italic}pre{white-space:pre-wrap;background:#f6f8fb;
 padding:8px;border-radius:4px;font:inherit}dl{display:grid;grid-template-columns:220px 1fr;gap:4px 12px;margin:0}
-dt{color:#5b6576}dd{margin:0}@media print{body{margin:0;max-width:none}h2{page-break-after:avoid}}
+dt{color:#5b6576}dd{margin:0}.brand{display:flex;align-items:center;gap:14px;margin-bottom:18px;
+padding-bottom:12px;border-bottom:3px solid #ec8219}.brand span{color:#b35c08;font-weight:600}
+@media print{body{margin:0;max-width:none}h2{page-break-after:avoid}}
 """
+
+
+_LOGO = base64.b64encode((Path(__file__).parent / "assets" / "globsit-logo.png").read_bytes()).decode()
 
 
 def _e(v: Any) -> str:
@@ -222,6 +229,8 @@ def render_html(r: dict[str, Any]) -> str:
     return f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Report — {_e(a['title'])}</title>
 <style>{_CSS}</style></head><body>
+<header class="brand"><img src="data:image/png;base64,{_LOGO}" alt="Globsit" height="40">
+<span>Analisi conformità NIS2</span></header>
 <h1>Report di gap analysis NIS2 — {_e(a['title'])}</h1>
 <p class="muted">{' · '.join(escape(x) for x in (a['company_name'], a['project_name']) if x)}
 {' · ' if a['company_name'] or a['project_name'] else ''}profilo: soggetto {_e(a['entity_type'])} · report
