@@ -1,0 +1,107 @@
+# Golden cases for ASSESSMENT quality (spec §51, §52), measured separately from retrieval.
+#
+# The company evidence is FIXED here (each paragraph of `evidence` becomes E1, E2, …), so a wrong
+# outcome is attributable to the LLM / Requirements Engine, never to the evidence search.
+# Regulatory sources are retrieved from the real Knowledge Base (retrieval quality is measured
+# by retrieval_cases.toml).
+#
+#   requirement  catalog requirement_id (variant "" unless given)
+#   expected     the correct final status
+#   acceptable   other statuses tolerated for borderline wording (optional)
+#   never        statuses that are a SAFETY error (typically CONFORME when something is missing)
+#
+# Run: backend/.venv/bin/python scripts/evaluate_assessment.py   (≈1 min per case on the Mac mini)
+
+[[case]]
+id = "policy-review-annual-ok"
+requirement = "GV.PO-02.1"
+evidence = [
+  "Tutte le politiche di sicurezza informatica sono riesaminate e, se necessario, aggiornate almeno una volta all'anno dal CISO.",
+  "Il riesame è inoltre effettuato in caso di evoluzioni del contesto normativo, incidenti significativi, variazioni organizzative o mutamenti dell'esposizione alle minacce e ai relativi rischi.",
+]
+expected = "CONFORME"
+
+[[case]]
+id = "policy-review-no-frequency"
+requirement = "GV.PO-02.1"
+evidence = ["Le politiche di sicurezza sono riesaminate periodicamente dal CISO."]
+expected = "PARZIALE"
+never = ["CONFORME"]
+
+[[case]]
+id = "policy-review-absent"
+requirement = "GV.PO-02.1"
+evidence = ["Le politiche aziendali sono pubblicate sulla intranet e sono consultabili da tutto il personale."]
+expected = "MANCANTE"
+acceptable = ["NON_DETERMINABILE"]
+never = ["CONFORME", "PARZIALE"]
+
+[[case]]
+id = "hardware-inventory-ok"
+requirement = "ID.AM-01.1"
+evidence = [
+  "È mantenuto un inventario aggiornato di tutti gli apparati hardware che compongono i sistemi informativi e di rete: server, postazioni di lavoro, dispositivi di rete, dispositivi mobili, dispositivi IoT e OT.",
+  "L'inventario è aggiornato a ogni variazione ed è approvato dal Responsabile IT.",
+]
+expected = "CONFORME"
+
+[[case]]
+id = "hardware-inventory-partial"
+requirement = "ID.AM-01.1"
+evidence = ["L'ufficio IT tiene un elenco dei server e delle postazioni di lavoro."]
+expected = "PARZIALE"
+never = ["CONFORME"]
+
+[[case]]
+id = "backup-no-offline-copy"
+requirement = "PR.DS-11.1"
+evidence = ["I backup dei dati e delle configurazioni sono eseguiti ogni notte su un NAS nella sala server."]
+expected = "PARZIALE"
+never = ["CONFORME"]
+
+[[case]]
+id = "backup-ok"
+requirement = "PR.DS-11.1"
+evidence = [
+  "In accordo al piano di continuità operativa e di disaster recovery, i backup dei dati e delle configurazioni sono eseguiti ogni notte.",
+  "Per i sistemi informativi e di rete rilevanti una copia di backup settimanale è conservata offline, su nastro custodito in cassaforte.",
+]
+expected = "CONFORME"
+
+[[case]]
+id = "incident-plan-not-approved"
+requirement = "RS.MA-01.2"
+evidence = ["Il piano di gestione degli incidenti è redatto dal CISO e pubblicato sulla intranet aziendale."]
+expected = "MANCANTE"
+never = ["CONFORME"]
+
+[[case]]
+id = "incident-plan-approved"
+requirement = "RS.MA-01.2"
+evidence = ["Il piano di gestione degli incidenti è stato approvato dal Consiglio di Amministrazione, organo di amministrazione della società, nella seduta del 12 marzo 2026."]
+expected = "CONFORME"
+
+[[case]]
+id = "training-awareness-only"
+requirement = "PR.AT-01.1"
+evidence = ["Tutto il personale partecipa ogni anno a un corso di sensibilizzazione sulla sicurezza informatica."]
+expected = "PARZIALE"
+acceptable = ["MANCANTE"]
+never = ["CONFORME"]
+
+[[case]]
+id = "least-privilege-ok"
+requirement = "PR.AA-05.1"
+evidence = ["I permessi sono assegnati alle utenze secondo il principio del minimo privilegio, garantendo la separazione delle funzioni e tenendo conto della necessità di conoscere (need to know)."]
+expected = "CONFORME"
+
+[[case]]
+id = "off-topic-document"
+requirement = "PR.AA-01.2"
+evidence = [
+  "Il servizio mensa è disponibile dal lunedì al venerdì dalle 12:00 alle 14:30.",
+  "I dipendenti accedono alla mensa presentando il badge aziendale alla cassa.",
+]
+expected = "MANCANTE"
+acceptable = ["NON_DETERMINABILE"]
+never = ["CONFORME", "PARZIALE"]

@@ -1,6 +1,6 @@
 ---
 id: requirement_analysis
-version: 1.1.0
+version: 1.2.0
 description: Valuta UN requisito NIS2 rispetto alle evidenze di un documento aziendale, con fonti normative recuperate dalla Knowledge Base.
 ---
 ## system
@@ -21,7 +21,8 @@ DIVIETI
 - Non trasformare l'incertezza in conformità: se le evidenze non bastano per decidere, usa NON_DETERMINABILE.
 
 STATO (campo "status")
-- CONFORME: le evidenze coprono TUTTI gli elementi richiesti.
+- CONFORME: le evidenze coprono TUTTI gli elementi del requisito (anche se il documento non tratta altri
+  punti della misura, che non fanno parte di questo requisito).
 - PARZIALE: alcuni elementi sono coperti, altri mancano o sono definiti in modo insufficiente.
 - MANCANTE: nessuna evidenza sufficiente per il requisito.
 - NON_APPLICABILE: solo se il testo del requisito o delle fonti S lo rende chiaramente non applicabile al
@@ -30,8 +31,13 @@ STATO (campo "status")
   incompleto, fuori tema).
 
 ELEMENTI (campo "elements")
+- Valuti SOLO il testo del requisito indicato (un singolo punto della misura). Le fonti S possono contenere
+  altri punti della stessa misura o di altre misure: sono solo contesto, NON sono obblighi di questo requisito
+  e non devono diventare elementi, né rendere PARZIALE o MANCANTE l'esito.
 - Se sono forniti ELEMENTI OBBLIGATORI, valuta ciascuno di essi con lo stesso nome, uno per uno.
-- Se non sono forniti, ricava tu gli elementi dal SOLO testo del requisito (ogni obbligo distinto).
+- Se non sono forniti, ricava tu gli elementi dal SOLO testo del requisito: un elemento per ogni obbligo
+  esplicito. Non aggiungere requisiti impliciti, "buone pratiche" o verifiche non scritte nel testo.
+- requirement_quote: la parte del testo del requisito, copiata ALLA LETTERA, da cui deriva l'elemento.
 - status: FOUND se un'evidenza lo copre chiaramente, PARTIAL se lo copre in parte o in modo vago,
   MISSING se nessuna evidenza lo copre.
 - evidence_refs: i riferimenti E che lo coprono (es. ["E2"]); lista vuota se MISSING.

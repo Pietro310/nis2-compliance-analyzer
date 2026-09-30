@@ -128,3 +128,20 @@ def test_embed_query_applies_instruction_documents_do_not():
     p.embed_query("what is X")
     assert seen[0] == "doc text"
     assert seen[1] == "Instruct: Find X\nQuery: what is X"
+
+
+def test_provider_sends_fixed_seed_and_temperature():
+    from app.core.config import Settings
+    from app.services.llm.base import ChatMessage
+    from app.services.llm.ollama_provider import OllamaLLMProvider
+
+    class Client:
+        def chat(self, **kw):
+            self.kw = kw
+            return {"message": {"content": "{}"}, "model": "m", "total_duration": 1}
+
+    client = Client()
+    OllamaLLMProvider(client, Settings(_env_file=None, llm_seed=7)).complete([ChatMessage("user", "x")])  # type: ignore[arg-type]
+    assert client.kw["options"]["seed"] == 7 and client.kw["options"]["temperature"] == 0.1
+    OllamaLLMProvider(client, Settings(_env_file=None, llm_seed=None)).complete([ChatMessage("user", "x")])  # type: ignore[arg-type]
+    assert "seed" not in client.kw["options"]

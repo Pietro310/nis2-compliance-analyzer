@@ -37,6 +37,8 @@ class OllamaLLMProvider(LLMProvider):
             "num_ctx": s.llm_num_ctx,
             "temperature": s.llm_temperature if temperature is None else temperature,
         }
+        if s.llm_seed is not None:
+            options["seed"] = s.llm_seed
         data = self._client.chat(
             model=self.model_name,
             messages=[{"role": m.role, "content": m.content} for m in messages],

@@ -219,6 +219,8 @@ export interface FindingElement {
   catalog_element_id: string | null;
   supported: boolean;
   cited: boolean;
+  in_scope?: boolean;
+  requirement_quote?: string | null;
 }
 
 export interface Finding {

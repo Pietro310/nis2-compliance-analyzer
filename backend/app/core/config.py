@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     ollama_max_retries: int = 2
     llm_num_ctx: int = 8192
     llm_temperature: float = 0.1
+    # Fixed sampling seed: same input + model + machine => same answer (reproducible analyses and
+    # stable quality gates). None = random seed.
+    llm_seed: int | None = 42
     llm_keep_alive: str = "10m"
     # Qwen3.x "thinking" mode. Off by default: we want structured output, not
     # chain-of-thought (which we would not store anyway).

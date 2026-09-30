@@ -23,7 +23,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 8 | Analisi LLM strutturata requisito per requisito | ✅ completata |
 | 9 | Requirements Engine (verifica deterministica degli esiti) | ✅ completata |
 | 10 | Report, revisione umana, storico e dashboard | ✅ completata |
-| 11 | Test (RAG evaluation) | da fare |
+| 11 | Test e valutazione (retrieval, requisiti pertinenti, esiti, end-to-end) | ✅ completata |
 | 12 | Hardening, sicurezza, documentazione | da fare |
 
 L'MVP **non** è completo finché tutti i criteri di accettazione (§60 della specifica) non sono soddisfatti.
@@ -118,10 +118,14 @@ Per cambiare LLM o modello di embedding basta modificare `LLM_MODEL` / `EMBEDDIN
 ## Test
 
 ```bash
-make test               # unit test, nessun servizio esterno richiesto
-make test-integration   # test contro Ollama e Qdrant reali + parsing dei file in knowledge-base/
+make test               # unit test (≈210, ~10 s), nessun servizio esterno richiesto
+make test-integration   # Ollama e Qdrant reali: servizi, parsing KB, indicizzazione, cancelli di qualità (~15 min)
+make test-e2e           # analisi completa reale su una COPIA del database (~2 min)
+make eval               # tutte le valutazioni, risultati in data/evaluations/
 make lint               # ruff + typecheck TypeScript
 ```
+
+Vedi «Valutazione della qualità (Fase 11)» per le metriche e i dataset.
 
 ## Struttura
 
@@ -334,7 +338,7 @@ backend/.venv/bin/python scripts/evaluate_retrieval.py [--verbose] [--semantic-k
 | **ibrido** | **0,90** | **0,95** | **1,00** | **0,94** | **0** |
 
 Il test `tests/evaluation/test_retrieval_quality.py` (`make test-integration`) fallisce se la qualità scende
-sotto le soglie. Il set di casi è piccolo: va ampliato (Fase 11) prima di ulteriori tarature.
+sotto le soglie. Nella Fase 11 il set è stato esteso a 22 casi con i documenti attesi (vedi «Valutazione della qualità»).
 
 **Debug RAG** (§53): con `DEBUG_RAG=true` compaiono la voce di menu "Debug RAG" (query, filtri, risultati di
 ogni canale con punteggi, fusione, esclusioni, contesto esatto per l'LLM, tracce salvate) e le API
@@ -423,7 +427,7 @@ QUEUED → RETRIEVING (fonti KB + evidenze) → ANALYZING (Qwen) → … → ANA
    profilo di applicabilità; trace salvata e collegata all'analisi (`/debug/rag`).
 2. **Evidenze aziendali**: i passaggi dei documenti più simili al requisito (`ANALYSIS_EVIDENCE_TOP_K`, budget
    `ANALYSIS_EVIDENCE_MAX_TOKENS`).
-3. **Valutazione** con il prompt `requirement_analysis` (v1.1.0): stato CONFORME / PARZIALE / MANCANTE / NON_APPLICABILE /
+3. **Valutazione** con il prompt `requirement_analysis` (v1.2.0): stato CONFORME / PARZIALE / MANCANTE / NON_APPLICABILE /
    NON_DETERMINABILE, elementi FOUND / PARTIAL / MISSING (quelli del catalogo se presenti), citazioni, motivazione,
    azioni correttive, testo suggerito con segnaposto `[… DA DEFINIRE]`, confidenza operativa. Output validato con Pydantic
    (un solo tentativo di correzione, poi il requisito è registrato come non riuscito e l'analisi prosegue).
@@ -495,6 +499,38 @@ report (`backend/app/services/analysis/report.py`, deterministico: nessun testo 
   effettuate, in corso, completate, esiti da rivedere e ultimi report (§32).
 - Citazioni (§35): le fonti normative aprono la fonte nella Knowledge Base; le evidenze aziendali riportano documento e
   posizione (il modello dati conserva `chunk_id` per l'anteprima futura della porzione di documento).
+
+## Valutazione della qualità (Fase 11)
+
+La qualità è misurata **separatamente per componente** (§52), così un problema di retrieval non viene confuso con un
+problema dell'LLM. Dataset in `backend/tests/evaluation/`, ogni esecuzione salvata in `data/evaluations/*.json` per il
+confronto nel tempo (dopo un cambio di prompt, modello, soglia).
+
+| Componente | Comando | Dataset | Metriche | Misura 30/09/2026 |
+|---|---|---|---|---|
+| Retrieval normativo | `make eval-retrieval` | `retrieval_cases.toml` (22 casi: requisiti e documenti attesi, requisiti/documenti vietati) | hit@1/3/k, MRR, doc@k, violazioni | ibrido hit@1 0,86, hit@6 1,00, MRR 0,92, doc@k 1,00, 0 violazioni |
+| Requisiti pertinenti | `make eval-discovery` | `discovery_cases.toml` + `documents/` (politica accessi, procedura incidenti, regolamento mensa) | recall dei requisiti attesi, violazioni | recall 1,00, 0 violazioni (22 / 12 / 0 candidati) |
+| Esiti (LLM + motore) | `make eval-assessment` | `assessment_cases.toml` (12 casi con evidenze **fisse**, stato atteso, stati accettabili e **vietati**) | accuratezza LLM e finale, violazioni di sicurezza, citazioni verificate, dati inventati | finale 0,83, accettabili 11/12, **0 violazioni di sicurezza**, citazioni 0,88, 0 dati inventati (identico su esecuzioni ripetute) |
+| Flusso completo | `make test-e2e` | `documents/procedura_incidenti.md` | criteri §60 passi 14–27 | superato (~2 min) |
+
+I cancelli di qualità (`tests/evaluation/test_*_quality.py`, `pytest -m integration`) falliscono se le metriche scendono
+sotto le soglie; la **violazione di sicurezza** (concludere CONFORME quando un elemento manca) ha soglia zero.
+
+Cosa ha fatto emergere la valutazione (e cosa è stato corretto):
+- con il prompt v1.1.0 Qwen trasformava gli altri punti della stessa misura (presenti tra le fonti S) in elementi del
+  requisito, giudicando PARZIALI documenti conformi (accuratezza 0,58). Prompt v1.2.0: gli elementi derivano solo dal
+  testo del punto e citano la parte del requisito da cui derivano; gli elementi non ancorati sono «fuori ambito» e il
+  motore non li conta (0,83);
+- il motore non deve concludere NON_DETERMINABILE se nessun elemento è ancorato (ora li considera tutti);
+- ogni finding mostra sempre la fonte normativa: se il modello non ne cita una verificabile, il sistema aggiunge la fonte
+  del requisito recuperata (segnalato come `regulatory_source_added`).
+
+- **Riproducibilità**: senza seed Qwen dava esiti diversi tra esecuzioni con lo stesso input (il cancello di qualità
+  passava o falliva a caso). Con `LLM_SEED=42` (default, registrato nei parametri di ogni analisi) stesso input, modello
+  e macchina producono la stessa risposta: le analisi sono ripetibili e i cancelli stabili.
+
+Limite noto: su evidenze molto sintetiche Qwen tende a essere più severo del necessario (es. backup notturni senza copia
+offline → MANCANTE invece di PARZIALE). L'errore è sempre dal lato prudente e il caso resta nel dataset come riferimento.
 
 ## Troubleshooting
 

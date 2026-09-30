@@ -4,6 +4,9 @@
 # retrieved. `expected_requirements` is the set of relevant requirement_ids: a result
 # is relevant when its requirement_id is in the set. `must_not` lists requirements that
 # must NOT be retrieved (e.g. not applicable to the entity type).
+# Optional document level (spec §52 "documenti attesi"): `expected_documents` — the relevant result
+# must also come from one of these sources; `must_not_documents` — sources that must never appear
+# (e.g. the annex of the other entity type, excluded by the applicability filter).
 #
 # Expected values are grounded in the text of Allegati 1/2 (ACN determination):
 # see the quoted measure description in each comment.
@@ -104,6 +107,8 @@ expected_requirements = ["PR.AA-06"]
 id = "incident-integrity"
 query = "perdita di integrità di dati digitali con impatto verso l'esterno"
 expected_requirements = ["IS-2"]
+expected_documents = ["ACN-DET-ALL3-INCIDENTI-IMPORTANTI", "ACN-DET-ALL4-INCIDENTI-ESSENZIALI",
+                      "ACN-SPECIFICHE-IMPORTANTI-XLSX", "ACN-SPECIFICHE-ESSENZIALI-XLSX"]
 
 [[case]]
 id = "specialized-training-important"
@@ -111,3 +116,21 @@ query = "formazione dedicata al personale con ruoli specializzati"
 entity_type = "importante"
 expected_requirements = ["PR.AT-01"]  # PR.AT-02 exists only for essential entities (Allegato 2)
 must_not = ["PR.AT-02"]
+expected_documents = ["ACN-DET-ALL1-MISURE-IMPORTANTI", "ACN-SPECIFICHE-IMPORTANTI-XLSX"]
+must_not_documents = ["ACN-DET-ALL2-MISURE-ESSENZIALI", "ACN-SPECIFICHE-ESSENZIALI-XLSX"]
+
+[[case]]
+id = "offline-backup-important"
+query = "copie di backup conservate offline"
+entity_type = "importante"
+expected_requirements = ["PR.DS-11"]
+expected_documents = ["ACN-DET-ALL1-MISURE-IMPORTANTI", "ACN-SPECIFICHE-IMPORTANTI-XLSX"]
+must_not_documents = ["ACN-DET-ALL2-MISURE-ESSENZIALI", "ACN-SPECIFICHE-ESSENZIALI-XLSX"]
+
+[[case]]
+id = "admin-accounts-essential"
+query = "utenze con privilegi amministrativi distinte dalle utenze ordinarie"
+entity_type = "essenziale"
+expected_requirements = ["PR.AA-05"]
+expected_documents = ["ACN-DET-ALL2-MISURE-ESSENZIALI", "ACN-SPECIFICHE-ESSENZIALI-XLSX"]
+must_not_documents = ["ACN-DET-ALL1-MISURE-IMPORTANTI", "ACN-SPECIFICHE-IMPORTANTI-XLSX"]

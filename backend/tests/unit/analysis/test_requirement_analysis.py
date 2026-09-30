@@ -39,8 +39,10 @@ def assessment(status="PARZIALE", *, company=None, regulatory=None, elements=Non
         return json.dumps({
             "company_evidence": company(e) if company else [{"ref": e, "quote": GROUNDED_QUOTE}],
             "elements": elements(e) if elements else [
-                {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": ""},
-                {"name": "Registro dei ruoli", "status": "MISSING", "evidence_refs": [], "note": ""}],
+                {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": "",
+                 "requirement_quote": "I ruoli sono riesaminati almeno ogni due anni"},
+                {"name": "Registro dei ruoli", "status": "MISSING", "evidence_refs": [], "note": "",
+                 "requirement_quote": "documentati in un registro"}],
             "regulatory_evidence": regulatory(s) if regulatory else [{"ref": s, "quote": " ".join(s_text.split()[:8])}],
             "status": status, "confidence": confidence, "summary": "Requisito coperto in parte.",
             "reason": "Il riesame è previsto, manca il registro.", "corrective_actions": ["Istituire il registro."],
@@ -185,7 +187,8 @@ def test_run_rules_rerun_and_deletion(aclient):
     # after ANALYZED the selection can change and the analysis can be repeated: findings are replaced
     select_only(aclient, a, {"GV.RR-02.2"})
     aclient.llm.answers = [assessment("CONFORME", elements=lambda e: [
-        {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": ""}])]
+        {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": "",
+         "requirement_quote": "I ruoli sono riesaminati almeno ogni due anni e documentati in un registro"}])]
     a, findings = run(aclient, a)
     assert [f["requirement_id"] for f in findings] == ["GV.RR-02.2"] and findings[0]["status"] == "CONFORME"
     assert aclient.delete(f"/api/analyses/{a['id']}").status_code == 204
@@ -193,3 +196,33 @@ def test_run_rules_rerun_and_deletion(aclient):
         for table in ("findings", "evidences"):
             assert s.connection().exec_driver_sql(f"SELECT COUNT(*) FROM {table}").scalar() == 0
         assert s.query(RetrievalTrace).filter(RetrievalTrace.analysis_id == a["id"]).count() == 0
+
+
+def test_elements_not_in_the_requirement_text_are_out_of_scope(aclient):
+    a = prepare(aclient)
+    select_only(aclient, a, {"GV.RR-02.2"})
+    aclient.llm.answers = [assessment("PARZIALE", elements=lambda e: [
+        {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": "",
+         "requirement_quote": "I ruoli sono riesaminati almeno ogni due anni e documentati in un registro"},
+        {"name": "Verifica di conformità normativa", "status": "MISSING", "evidence_refs": [], "note": "",
+         "requirement_quote": "è verificata la conformità alla normativa"}])]  # imported from elsewhere
+    _, findings = run(aclient, a)
+    f = findings[0]
+    out = next(e for e in f["elements"] if e["name"] == "Verifica di conformità normativa")
+    assert out["in_scope"] is False
+    assert any(i["type"] == "element_not_in_requirement" for i in f["validation_issues"])
+    assert f["engine"]["engine_status"] == "CONFORME"  # the in-scope element is covered
+    assert f["status"] == "PARZIALE" and f["needs_human_review"]  # never promoted: a person decides
+
+
+def test_every_finding_shows_a_regulatory_source(aclient):
+    a = prepare(aclient)
+    select_only(aclient, a, {"GV.RR-02.2"})
+    aclient.llm.answers = [assessment(regulatory=lambda s: [])]  # the model cites no normative source
+    _, findings = run(aclient, a)
+    f = findings[0]
+    assert len(f["regulatory_evidence"]) == 1  # added by the system (spec §60.23)
+    src = f["regulatory_evidence"][0]
+    assert src["quote"] == f["requirement_text"] and "GV.RR-02" in src["citation"]
+    assert [i["type"] for i in f["validation_issues"]] == ["regulatory_source_added"]
+    assert "output_issues" not in f["engine"]["confidence_caps"]  # not treated as a model error

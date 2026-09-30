@@ -47,11 +47,11 @@ from app.models.analysis import Analysis, AnalysisRequirement, CompanyDocument, 
 from app.models.enums import AnalysisStatus, AssessmentStatus, AuditEventType, DocumentStatus
 from app.models.knowledge import utcnow
 from app.models.requirements import Requirement
-from app.services.analysis.assessment import CompanyCorpus, RequirementAssessor
+from app.services.analysis.assessment import CompanyCorpus, RequirementAssessor, verify
 from app.services.analysis.classification import DocumentClassifier, catalog_domains
 from app.services.analysis.discovery import DISCOVERY_VERSION, CandidateDiscovery, ChunkRef
 from app.services.analysis.documents import chunk_and_embed, chunk_vector, parse_document
-from app.services.analysis.engine import ENGINE_VERSION, evaluate
+from app.services.analysis.engine import ENGINE_VERSION
 from app.services.analysis.report import generate_report, summary_counts
 from app.services.analysis.structure import STRUCTURE_VERSION, build_excerpt
 from app.services.audit import record_event
@@ -294,7 +294,8 @@ class AnalysisPipeline:
                         "evidence_max_tokens": s.analysis_evidence_max_tokens,
                         "evidence_min_score": s.analysis_evidence_min_score,
                         "regulatory_context_max_tokens": s.rag_context_max_tokens,
-                        "rag_final_top_k": s.rag_final_top_k, "llm_num_ctx": s.llm_num_ctx}
+                        "rag_final_top_k": s.rag_final_top_k, "llm_num_ctx": s.llm_num_ctx,
+                        "llm_temperature": s.llm_temperature, "llm_seed": s.llm_seed}
         session.execute(delete(Finding).where(Finding.analysis_id == a.id))
         record_event(session, AuditEventType.ANALYSIS_REQUIREMENTS_STARTED, entity_type="analysis", entity_id=a.id,
                      details={"requirements": [r.requirement_id for r in rows], "llm_model": a.llm_model,
@@ -345,13 +346,7 @@ class AnalysisPipeline:
                 continue
             v = result.value
             assert v is not None
-            verdict = evaluate(
-                llm_status=v.status, llm_confidence=v.confidence, model_elements=result.elements,
-                catalog_elements=req.mandatory_elements or [], elements_source=result.elements_source,
-                company_citations=sum(1 for e in result.evidences if e.kind == "company"),
-                weak_evidence=result.retrieval["best_company_score"] < s.analysis_evidence_min_score,
-                output_issue_types=[i["type"] for i in result.issues],
-            )
+            verdict = verify(result, req, s)
             finding.elements_source = result.elements_source
             finding.llm_status = v.status
             finding.status = verdict.status

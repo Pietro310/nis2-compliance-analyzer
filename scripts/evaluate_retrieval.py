@@ -41,10 +41,10 @@ def main() -> int:
     sk, kk = args.semantic_k or settings.rag_semantic_top_k, args.keyword_k or settings.rag_keyword_top_k
     print(f"{len(cases)} casi, k={k}, bacino semantico={sk}, bacino keyword={kk}\n")
     summary = evaluate(cases, k, args.verbose, sk, kk)
-    print(f"\n{'canale':<10} {'hit@1':>6} {'hit@3':>6} {f'hit@{k}':>6} {'MRR':>6} {'violaz.':>8}  mancati")
+    print(f"\n{'canale':<10} {'hit@1':>6} {'hit@3':>6} {f'hit@{k}':>6} {'MRR':>6} {'doc@k':>6} {'violaz.':>8}  mancati")
     for mode, m in summary.items():
         print(f"{mode:<10} {m['hit@1']:>6.2f} {m['hit@3']:>6.2f} {m[f'hit@{k}']:>6.2f} {m['MRR']:>6.2f} "
-              f"{int(m['violations']):>8}  {', '.join(m['misses']) or '-'}")  # type: ignore[arg-type]
+              f"{m[f'doc_hit@{k}']:>6.2f} {int(m['violations']):>8}  {', '.join(m['misses']) or '-'}")  # type: ignore[arg-type]
     return 0
 
 

@@ -157,7 +157,8 @@ function FindingDetail({ f, analysisId, editable, onChange }: {
         <thead><tr><th>Elemento</th><th>Esito</th><th>Evidenze</th><th>Nota</th></tr></thead>
         <tbody>{f.elements.map((el) => (
           <tr key={el.name}>
-            <td>{el.name}</td>
+            <td>{el.name}{el.in_scope === false && <span className="tag tag--warn"
+              title="Non deriva dal testo del requisito: escluso dalla verifica del Requirements Engine">fuori ambito</span>}</td>
             <td><StatusBadge status={`el_${el.status}`} />{el.status !== "MISSING" && !el.supported && <span className="tag tag--warn">senza evidenza</span>}</td>
             <td className="mono small">{el.evidence_refs.join(", ") || "—"}</td>
             <td className="small">{el.note || "—"}</td>

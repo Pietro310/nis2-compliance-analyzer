@@ -1,9 +1,9 @@
 # Convenience commands. Run from the project root.
 PY := backend/.venv/bin/python
-.PHONY: help setup qdrant qdrant-stop backend frontend verify smoke test test-integration lint migrate kb-plan kb-ingest kb-reindex kb-index-status
+.PHONY: help setup qdrant qdrant-stop backend frontend verify smoke test test-integration test-e2e lint migrate kb-plan kb-ingest kb-reindex kb-index-status eval eval-retrieval eval-discovery eval-assessment
 
 help:            ## Show available commands
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n", $$1, $$2}'
 
 setup:           ## Create venv, install backend + frontend deps, create .env
 	test -f .env || cp .env.example .env
@@ -50,6 +50,22 @@ test:            ## Unit tests (no external services needed)
 
 test-integration: ## Integration tests against real Ollama + Qdrant
 	cd backend && .venv/bin/pytest -m integration
+
+test-e2e:        ## End-to-end analysis with real Ollama + Qdrant on a copy of the DB (~3 min)
+	cd backend && .venv/bin/pytest -m integration tests/integration/test_live_end_to_end.py
+
+eval-retrieval:  ## Retrieval quality on the golden cases (hit@k, MRR, documents, violations)
+	$(PY) scripts/evaluate_retrieval.py
+
+eval-discovery:  ## Pertinent-requirement discovery on the sample company documents (~10 s)
+	$(PY) scripts/evaluate_analysis.py --discovery
+
+eval-assessment: ## Assessment quality with the real LLM on fixed evidence (~1 min per case)
+	$(PY) scripts/evaluate_analysis.py --assessment
+
+eval:            ## All evaluations (results saved in data/evaluations/)
+	$(PY) scripts/evaluate_retrieval.py
+	$(PY) scripts/evaluate_analysis.py --all
 
 lint:            ## Ruff + TypeScript typecheck
 	cd backend && .venv/bin/ruff check app tests alembic ../scripts

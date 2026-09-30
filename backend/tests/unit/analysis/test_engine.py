@@ -98,3 +98,16 @@ def test_element_coverage_mapping():
     assert element_coverage(el("x", "PARTIAL")) == "PARTIAL"
     assert element_coverage(el("x", "PARTIAL", supported=False)) == "UNVERIFIED"
     assert element_coverage(el("x", "MISSING")) == "MISSING"
+
+
+def test_out_of_scope_model_elements_are_not_required():
+    elements = [el("A", "FOUND"), {**el("Da altra misura", "MISSING", False), "in_scope": False}]
+    r = run("PARZIALE", elements, catalog=[], source="none")
+    assert r.engine_status == "CONFORME" and [x["name"] for x in r.elements] == ["A"]
+    assert r.status == "PARZIALE"  # the model's more prudent verdict is kept
+
+
+def test_when_no_element_is_anchored_all_model_elements_are_kept():
+    elements = [{**el("Approvazione del piano", "MISSING", False), "in_scope": False}]
+    r = run("MANCANTE", elements, catalog=[], source="none")
+    assert r.engine_status == "MANCANTE" and r.status == "MANCANTE"  # never NON_DETERMINABILE for this

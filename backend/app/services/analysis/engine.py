@@ -7,7 +7,10 @@ the verified element coverage and combines the two conservatively. Pure function
 1. Required elements
    * catalog mandatory elements when the requirement has them (validated or draft); a catalog
      element the model did not assess counts as NOT_ASSESSED;
-   * otherwise the elements the model derived from the requirement text.
+   * otherwise the elements the model derived from the requirement text; an element whose
+     `requirement_quote` is not found verbatim in the requirement text is out of scope and
+     not required (it typically comes from another point of the same measure) — unless no element
+     is anchored, in which case all are kept (scope cannot be established).
 
 2. Element coverage (per required element)
    COVERED     model FOUND and supported by at least one existing company evidence reference
@@ -85,8 +88,11 @@ def required_elements(model_elements: list[dict[str, Any]], catalog_elements: li
                       ) -> list[dict[str, Any]]:
     """One entry per required element with its coverage (catalog elements prevail when defined)."""
     if not catalog_elements:
+        # Model-derived elements not anchored in the requirement text are out of scope (not required),
+        # unless none is anchored: then scope cannot be told apart and all of them are kept.
+        in_scope = [e for e in model_elements if e.get("in_scope", True)] or model_elements
         return [{"name": e["name"], "catalog_element_id": None, "model_status": e.get("status"),
-                 "coverage": element_coverage(e)} for e in model_elements]
+                 "coverage": element_coverage(e)} for e in in_scope]
     by_name = {normalize_name(e["name"]): e for e in model_elements}
     by_id = {e.get("catalog_element_id"): e for e in model_elements if e.get("catalog_element_id")}
     out = []

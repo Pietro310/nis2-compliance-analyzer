@@ -1,0 +1,28 @@
+# Golden cases for CANDIDATE REQUIREMENT DISCOVERY (Phase 7), independent of the LLM.
+#
+# Sample company documents live in tests/evaluation/documents/ (fictitious company "Alfa Servizi").
+# Discovery is run on semantic similarity only (topics from the classifier are left out, or given
+# explicitly in `topics`), with the thresholds of the current configuration.
+#
+#   must_include               requirements a reviewer would expect to be proposed
+#   must_not_include_prefixes  requirement families that must not be proposed for this document
+#   max_candidates             upper bound (0 = an unrelated document must propose nothing)
+#
+# Run: backend/.venv/bin/python scripts/evaluate_analysis.py --discovery
+
+[[case]]
+id = "access-control-policy"
+document = "politica_accessi.docx"
+must_include = ["PR.AA-01.1", "PR.AA-01.2", "PR.AA-03.1", "PR.AA-05.1", "PR.AA-05.2", "GV.RR-02.1"]
+must_not_include_prefixes = ["RS.", "RC.", "IS-"]
+
+[[case]]
+id = "incident-procedure"
+document = "procedura_incidenti.md"
+must_include = ["RS.CO-02.1", "RS.MA-01.1", "RC.RP-01.1", "IS-1"]
+must_not_include_prefixes = ["PR.AA-", "ID.AM-"]
+
+[[case]]
+id = "unrelated-canteen-rules"
+document = "regolamento_mensa.txt"
+max_candidates = 0

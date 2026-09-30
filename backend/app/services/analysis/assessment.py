@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from app.core.config import Settings
 from app.models.analysis import Analysis, Evidence
 from app.models.requirements import Requirement
+from app.services.analysis.engine import EngineResult, evaluate
 from app.services.embeddings.base import EmbeddingProvider
 from app.services.llm.base import ChatMessage, LLMProvider
 from app.services.llm.prompts import PromptTemplate, load_prompt
@@ -37,6 +38,7 @@ from app.services.rag.retrieval import RetrievalEngine, RetrievalFilters, Retrie
 from app.services.requirements.elements import is_grounded, normalize_for_grounding
 
 PROMPT_ID = "requirement_analysis"
+INFORMATIONAL_ISSUES = {"regulatory_source_added"}  # recorded for traceability, not a model error
 LOW_CONFIDENCE = 0.6
 _NUMBER = re.compile(r"\b\d+(?:[.,/:]\d+)*\b")
 
@@ -51,6 +53,7 @@ class CitedEvidence(BaseModel):
 
 class ElementAssessment(BaseModel):
     name: str = Field(min_length=2, max_length=160)
+    requirement_quote: str = Field(default="", max_length=600, description="Testo del requisito, alla lettera")
     status: Literal["FOUND", "PARTIAL", "MISSING"]
     evidence_refs: list[str] = Field(default_factory=list, max_length=6)
     note: str = Field(default="", max_length=400)
@@ -158,19 +161,22 @@ class RequirementAssessor:
     def template() -> PromptTemplate:
         return load_prompt(PROMPT_ID)
 
-    def regulatory(self, a: Analysis, req: Requirement) -> RetrievalResult:
+    def regulatory(self, a: Analysis, req: Requirement, *, persist: bool = True) -> RetrievalResult:
         query = f"{req.measure_code} {req.description}" if req.kind == "security_measure" else \
             f"{req.requirement_id} {req.description}"
         request = RetrievalRequest(query=query[:2000], filters=RetrievalFilters(entity_type=a.entity_type))
-        return self.engine.search(request, purpose="analysis", analysis_id=a.id)
+        return self.engine.search(request, purpose="analysis", analysis_id=a.id, persist=persist)
 
     def assess(
         self, a: Analysis, req: Requirement, corpus: CompanyCorpus, query_vector: list[float],
-        *, documents_label: str, extraction_partial: bool,
+        *, documents_label: str, extraction_partial: bool, persist: bool = True,
+        company: list[EvidenceChunk] | None = None,
     ) -> Assessment:
+        """`company` overrides the evidence search (evaluation with fixed evidence, spec §52)."""
         s = self.settings
-        regulatory = self.regulatory(a, req)
-        company = corpus.top(query_vector, k=s.analysis_evidence_top_k, max_tokens=s.analysis_evidence_max_tokens)
+        regulatory = self.regulatory(a, req, persist=persist)
+        if company is None:
+            company = corpus.top(query_vector, k=s.analysis_evidence_top_k, max_tokens=s.analysis_evidence_max_tokens)
         elements_text, elements_source = elements_prompt(req)
         template = self.template()
         system, user = template.render(
@@ -185,6 +191,7 @@ class RequirementAssessor:
             max_concurrent=s.max_concurrent_llm_jobs,
         )
         out = check_assessment(result.value, req, company, regulatory, elements_source)
+        ensure_regulatory_source(out, req, regulatory)
         out.trace_id = regulatory.trace_id
         out.llm = result.meta()
         out.retrieval = {
@@ -219,6 +226,27 @@ class RequirementAssessor:
 def own_codes(req: Requirement) -> set[str]:
     """Structural identifiers of the chunks that contain this requirement (measure code or incident code)."""
     return {req.measure_code, req.requirement_id}
+
+
+def ensure_regulatory_source(out: Assessment, req: Requirement, regulatory: RetrievalResult) -> None:
+    """Every finding shows its normative source (spec §60.23). If the model cited none that could be
+    verified, the system adds the retrieved chunk of the requirement's own measure (or the best source),
+    quoting the requirement text when it appears there. Recorded as an informational issue."""
+    if any(e.kind == "regulatory" for e in out.evidences) or not regulatory.results:
+        return
+    codes = own_codes(req)
+    chunk = next((c for c in regulatory.results if c.requirement_id in codes), regulatory.results[0])
+    if is_grounded(req.description, chunk.text):
+        quote = req.description
+    else:
+        text = " ".join(chunk.text.split())
+        quote = text if len(text) <= 300 else text[:300].rsplit(" ", 1)[0] + " …"
+    out.evidences.append(Evidence(
+        position=len(out.evidences) + 1, kind="regulatory", ref=chunk.source_ref, document_id=chunk.document_id,
+        document_title=chunk.document_title[:300], document_version=chunk.document_version,
+        version_id=chunk.version_id, chunk_id=chunk.chunk_id, citation=chunk.citation[:300], quote=quote,
+        grounded=True, score=round(chunk.final_score, 5)))
+    out.issues.append({"type": "regulatory_source_added", "ref": chunk.source_ref, "chunk_id": chunk.chunk_id})
 
 
 # ------------------------------------------------------------------------------ checks
@@ -283,10 +311,17 @@ def check_assessment(
         supported = bool(valid)
         if el.status != "MISSING" and not supported:
             out.issues.append({"type": "element_without_evidence", "element": el.name, "status": el.status})
+        # Without catalog elements the model derives them: each must be anchored in the requirement
+        # text, otherwise it is an obligation imported from other points/sources (out of scope).
+        in_scope = bool(catalog) or is_grounded(el.requirement_quote, req.description)
+        if not in_scope:
+            out.issues.append({"type": "element_not_in_requirement", "element": el.name,
+                               "requirement_quote": el.requirement_quote})
         out.elements.append({
             "name": el.name.strip(), "status": el.status, "evidence_refs": valid, "note": el.note.strip(),
+            "requirement_quote": el.requirement_quote.strip() or None,
             "catalog_element_id": cat["id"] if cat else None,
-            "supported": supported, "cited": any(r in cited_company for r in valid),
+            "supported": supported, "cited": any(r in cited_company for r in valid), "in_scope": in_scope,
         })
     if catalog:
         missing = [e["name"] for k, e in catalog.items() if k not in assessed]
@@ -316,7 +351,21 @@ def check_assessment(
         "catalog_element_not_assessed": "elementi del catalogo non valutati dal modello",
         "status_inconsistent": "stato non coerente con gli elementi",
         "possible_invented_data": "testo suggerito con dati non presenti nel documento",
+        "element_not_in_requirement": "elementi non presenti nel testo del requisito (esclusi dalla verifica)",
     }
     for t in dict.fromkeys(i["type"] for i in out.issues):
         out.review_reasons.append(labels[t])
     return out
+
+
+def verify(result: Assessment, req: Requirement, settings: Settings) -> EngineResult:
+    """Requirements Engine on an assessment (shared by the pipeline and the evaluation)."""
+    v = result.value
+    assert v is not None
+    return evaluate(
+        llm_status=v.status, llm_confidence=v.confidence, model_elements=result.elements,
+        catalog_elements=req.mandatory_elements or [], elements_source=result.elements_source,
+        company_citations=sum(1 for e in result.evidences if e.kind == "company"),
+        weak_evidence=result.retrieval["best_company_score"] < settings.analysis_evidence_min_score,
+        output_issue_types=[i["type"] for i in result.issues if i["type"] not in INFORMATIONAL_ISSUES],
+    )
