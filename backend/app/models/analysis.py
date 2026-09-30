@@ -191,8 +191,8 @@ class AnalysisRequirement(Base):
 class Finding(Base):
     """Structured assessment of one requirement (spec §21, §27).
 
-    `llm_status` is what the model answered; `status` is the assessment shown to the user
-    (Phase 8: equal to `llm_status`; the Requirements Engine of Phase 9 verifies it).
+    `llm_status` is what the model answered; `status` is the final assessment, decided by the
+    deterministic Requirements Engine (Phase 9) from the verified element coverage.
     A requirement whose analysis failed is stored with outcome "failed", status
     NON_DETERMINABILE and the error: it is never silently skipped.
     """
@@ -215,7 +215,10 @@ class Finding(Base):
     outcome: Mapped[str] = mapped_column(String(10), default="ok")  # ok | failed
     status: Mapped[str] = mapped_column(String(20), index=True)
     llm_status: Mapped[str | None] = mapped_column(String(20))
-    confidence: Mapped[float | None] = mapped_column(Float)
+    confidence: Mapped[float | None] = mapped_column(Float)  # operational confidence after the engine caps
+    llm_confidence: Mapped[float | None] = mapped_column(Float)
+    # Requirements Engine decision: version, engine/final status, coverage, rules applied, caps, elements.
+    engine: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     summary: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)
     # [{name, status FOUND|PARTIAL|MISSING, evidence_refs, note, catalog_element_id, grounded}]

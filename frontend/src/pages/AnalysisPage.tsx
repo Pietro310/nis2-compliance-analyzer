@@ -117,9 +117,9 @@ export function AnalysisPage() {
       {a.status === "ANALYZED" && (
         <section className="notice notice--info">
           <h2 className="notice__title">Analisi dei requisiti completata</h2>
-          <p>{a.progress_message} La verifica deterministica degli elementi (Requirements Engine, fase 9) e il report
-            (fase 10) non sono ancora disponibili: lo stato mostrato è quello proposto dal modello, con i controlli
-            automatici sulle citazioni.</p>
+          <p>{a.progress_message} Ogni esito è stato verificato dal Requirements Engine sugli elementi con evidenza
+            verificata; dove il modello era meno prudente l'esito è stato corretto (indicato nella tabella). Il report
+            esportabile arriverà con la fase 10.</p>
         </section>
       )}
       {s.findings && Object.keys(s.findings).length > 0 && (

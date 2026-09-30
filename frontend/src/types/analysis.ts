@@ -232,6 +232,8 @@ export interface Finding {
   status: AssessmentStatus;
   llm_status: AssessmentStatus | null;
   confidence: number | null;
+  llm_confidence: number | null;
+  engine: EngineDecision | null;
   summary: string | null;
   reason: string | null;
   elements: FindingElement[];
@@ -251,4 +253,16 @@ export interface Finding {
   company_evidence: Evidence[];
   regulatory_evidence: Evidence[];
   created_at: string;
+}
+
+export interface EngineDecision {
+  version: string;
+  llm_status: AssessmentStatus;
+  engine_status: AssessmentStatus;
+  final_status: AssessmentStatus;
+  status_changed: boolean;
+  coverage: Partial<Record<"COVERED" | "PARTIAL" | "UNVERIFIED" | "MISSING" | "NOT_ASSESSED", number>>;
+  rules: string[];
+  confidence_caps: string[];
+  elements: { name: string; catalog_element_id: string | null; model_status: string | null; coverage: string }[];
 }

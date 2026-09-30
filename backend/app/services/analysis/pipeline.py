@@ -16,7 +16,8 @@ Requirement-by-requirement analysis (Phase 8), started by the user from PREPARED
 Each requirement gets a Finding; a requirement whose analysis fails is recorded as a failed
 finding (NON_DETERMINABILE + error) and the analysis continues. The analysis fails as a whole
 only when the model runtime or the Knowledge Base index is unavailable.
-The Requirements Engine (Phase 9) and the report (Phase 10) continue from ANALYZED.
+Each LLM assessment is verified by the deterministic Requirements Engine (Phase 9,
+app.services.analysis.engine) before it is stored; the report (Phase 10) continues from ANALYZED.
 
 Runs on the analysis runner (one analysis at a time); LLM calls are additionally
 serialised by MAX_CONCURRENT_LLM_JOBS. Each step persists its state, so progress
@@ -50,6 +51,7 @@ from app.services.analysis.assessment import CompanyCorpus, RequirementAssessor
 from app.services.analysis.classification import DocumentClassifier, catalog_domains
 from app.services.analysis.discovery import DISCOVERY_VERSION, CandidateDiscovery, ChunkRef
 from app.services.analysis.documents import chunk_and_embed, chunk_vector, parse_document
+from app.services.analysis.engine import ENGINE_VERSION, evaluate
 from app.services.analysis.structure import STRUCTURE_VERSION, build_excerpt
 from app.services.audit import record_event
 from app.services.embeddings.base import EmbeddingProvider
@@ -287,7 +289,7 @@ class AnalysisPipeline:
         template = assessor.template()
         register_prompt(session, template)
         a.prompts = [p for p in a.prompts if p.get("prompt_id") != template.prompt_id] + [template.ref]
-        a.parameters = {**a.parameters, "evidence_top_k": s.analysis_evidence_top_k,
+        a.parameters = {**a.parameters, "engine_version": ENGINE_VERSION, "evidence_top_k": s.analysis_evidence_top_k,
                         "evidence_max_tokens": s.analysis_evidence_max_tokens,
                         "evidence_min_score": s.analysis_evidence_min_score,
                         "regulatory_context_max_tokens": s.rag_context_max_tokens,
@@ -308,7 +310,7 @@ class AnalysisPipeline:
         session.commit()  # embedding cache entries
 
         counts: dict[str, int] = {}
-        failed = review = 0
+        failed = review = corrected = 0
         for i, row in enumerate(rows, start=1):
             self._check_cancel(session, a)
             label = row.requirement_id + (f" ({row.variant})" if row.variant else "")
@@ -342,16 +344,26 @@ class AnalysisPipeline:
                 continue
             v = result.value
             assert v is not None
+            verdict = evaluate(
+                llm_status=v.status, llm_confidence=v.confidence, model_elements=result.elements,
+                catalog_elements=req.mandatory_elements or [], elements_source=result.elements_source,
+                company_citations=sum(1 for e in result.evidences if e.kind == "company"),
+                weak_evidence=result.retrieval["best_company_score"] < s.analysis_evidence_min_score,
+                output_issue_types=[i["type"] for i in result.issues],
+            )
             finding.elements_source = result.elements_source
-            finding.status = finding.llm_status = v.status
-            finding.confidence = round(v.confidence, 3)
+            finding.llm_status = v.status
+            finding.status = verdict.status
+            finding.llm_confidence = round(v.confidence, 3)
+            finding.confidence = verdict.confidence
+            finding.engine = verdict.as_dict(v.status) | {"elements": verdict.elements}
             finding.summary = v.summary.strip()
             finding.reason = v.reason.strip()
             finding.elements = result.elements
             finding.corrective_actions = [x.strip() for x in v.corrective_actions if x.strip()]
             finding.suggested_text = (v.suggested_text or "").strip() or None
-            finding.review_reasons = list(dict.fromkeys(result.review_reasons))
-            finding.needs_human_review = bool(finding.review_reasons) or v.status == "NON_DETERMINABILE"
+            finding.review_reasons = list(dict.fromkeys([*verdict.review_reasons, *result.review_reasons]))
+            finding.needs_human_review = bool(finding.review_reasons) or finding.status == "NON_DETERMINABILE"
             finding.validation_issues = result.issues
             finding.retrieval_trace_id = result.trace_id
             finding.retrieval = result.retrieval
@@ -359,10 +371,12 @@ class AnalysisPipeline:
             finding.evidences = result.evidences
             session.add(finding)
             review += int(finding.needs_human_review)
+            corrected += int(finding.status != v.status)
             counts[finding.status] = counts.get(finding.status, 0) + 1
             record_event(session, AuditEventType.REQUIREMENT_ANALYZED, entity_type="analysis", entity_id=a.id,
                          details={"requirement_id": row.requirement_id, "variant": row.variant,
-                                  "status": finding.status, "confidence": finding.confidence,
+                                  "status": finding.status, "llm_status": v.status,
+                                  "engine_rules": verdict.rules, "confidence": finding.confidence,
                                   "needs_human_review": finding.needs_human_review,
                                   "company_evidence": sum(1 for e in finding.evidences if e.kind == "company"),
                                   "regulatory_evidence": sum(1 for e in finding.evidences if e.kind == "regulatory"),
@@ -372,7 +386,7 @@ class AnalysisPipeline:
 
         a.step_durations_ms = {**a.step_durations_ms, "requirements": _ms(started)}
         a.summary = {**a.summary, "findings": counts, "analyzed": len(rows), "failed": failed,
-                     "needs_review": review + failed}
+                     "needs_review": review + failed, "engine_corrections": corrected}
         a.status = AnalysisStatus.ANALYZED.value
         a.stage = None
         a.analyzed_at = utcnow()
@@ -380,6 +394,7 @@ class AnalysisPipeline:
                               + (f", {failed} non riusciti" if failed else "") + ".")
         record_event(session, AuditEventType.ANALYSIS_ANALYZED, entity_type="analysis", entity_id=a.id,
                      details={"findings": counts, "failed": failed, "needs_review": review + failed,
+                              "engine_corrections": corrected, "engine_version": ENGINE_VERSION,
                               "duration_ms": _ms(started)})
         session.commit()
         logger.info("Analysis %s analyzed: %s (%d failed)", a.id, counts, failed)

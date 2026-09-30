@@ -123,8 +123,11 @@ def test_catalog_elements_are_used_and_inconsistent_status_is_flagged(aclient):
     assert "(validati da una persona)" in aclient.llm.calls[-1][1].content
     issues = {i["type"]: i for i in f["validation_issues"]}
     assert issues["catalog_element_not_assessed"]["elements"] == ["Registro dei ruoli"]
-    assert f["status"] == "CONFORME" and f["needs_human_review"]  # Phase 9 engine decides; here it is flagged
-    assert any("stato non coerente" in r or "non valutati" in r for r in f["review_reasons"])
+    # the model said CONFORME, but a catalog element was not assessed: the engine counts it as missing
+    assert f["llm_status"] == "CONFORME" and f["status"] == "PARZIALE" and f["needs_human_review"]
+    assert f["engine"]["engine_status"] == "PARZIALE" and f["engine"]["coverage"] == {"COVERED": 1, "NOT_ASSESSED": 1}
+    assert any("CONFORME → PARZIALE" in r for r in f["review_reasons"])
+    assert f["confidence"] <= 0.5 < f["llm_confidence"]
 
 
 def test_element_claimed_present_without_evidence_is_flagged(aclient):
@@ -181,7 +184,8 @@ def test_run_rules_rerun_and_deletion(aclient):
     assert len(findings) == 2
     # after ANALYZED the selection can change and the analysis can be repeated: findings are replaced
     select_only(aclient, a, {"GV.RR-02.2"})
-    aclient.llm.answers = [assessment("CONFORME")]
+    aclient.llm.answers = [assessment("CONFORME", elements=lambda e: [
+        {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": ""}])]
     a, findings = run(aclient, a)
     assert [f["requirement_id"] for f in findings] == ["GV.RR-02.2"] and findings[0]["status"] == "CONFORME"
     assert aclient.delete(f"/api/analyses/{a['id']}").status_code == 204

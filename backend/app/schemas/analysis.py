@@ -181,7 +181,9 @@ class FindingOut(BaseModel):
     outcome: str
     status: str
     llm_status: str | None
-    confidence: float | None
+    confidence: float | None  # operational confidence after the Requirements Engine caps
+    llm_confidence: float | None
+    engine: dict[str, Any] | None  # Requirements Engine decision (rules, coverage, caps)
     summary: str | None
     reason: str | None
     elements: list[dict[str, Any]]

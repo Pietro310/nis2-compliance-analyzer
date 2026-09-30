@@ -29,12 +29,35 @@ function EvidenceItem({ e }: { e: Evidence }) {
   );
 }
 
+const COVERAGE_LABELS: Record<string, string> = {
+  COVERED: "coperto", PARTIAL: "parziale", UNVERIFIED: "non verificato", MISSING: "mancante", NOT_ASSESSED: "non valutato",
+};
+
+function EngineBlock({ f }: { f: Finding }) {
+  const e = f.engine;
+  if (!e) return null;
+  const total = e.elements.length;
+  return (
+    <div className={`notice ${e.status_changed ? "notice--warning" : "notice--info"} small`}>
+      <strong>Requirements Engine v{e.version}:</strong>{" "}
+      modello <StatusBadge status={e.llm_status} /> · verifica elementi <StatusBadge status={e.engine_status} /> ·
+      esito finale <StatusBadge status={e.final_status} />
+      <div>Copertura: {total ? Object.entries(e.coverage).map(([k, n]) => `${n} ${COVERAGE_LABELS[k] ?? k}`).join(", ") : "nessun elemento"}
+        {` su ${total} elementi richiesti`}
+        {f.llm_confidence != null && f.confidence != null && f.llm_confidence !== f.confidence &&
+          ` · confidenza ${f.llm_confidence.toFixed(2)} → ${f.confidence.toFixed(2)}`}</div>
+      {e.rules.length > 0 && <ul>{e.rules.map((r) => <li key={r}>{r}</li>)}</ul>}
+    </div>
+  );
+}
+
 function FindingDetail({ f }: { f: Finding }) {
   if (f.outcome === "failed") {
     return <p className="notice notice--danger">Analisi del requisito non riuscita: {f.error_message} ({f.error_code})</p>;
   }
   return (
     <div className="finding">
+      <EngineBlock f={f} />
       <p><strong>{f.summary}</strong></p>
       <p>{f.reason}</p>
       {f.needs_human_review && (
@@ -116,7 +139,8 @@ export function FindingsList({ findings }: { findings: Finding[] }) {
                 style={{ cursor: "pointer" }}>
                 <td className="nowrap"><span className="mono table__link">{f.requirement_id}</span>
                   {f.variant && <span className="muted small"> · {f.variant}</span>}<div className="small clamp">{f.title}</div></td>
-                <td className="nowrap"><StatusBadge status={f.status} />{f.needs_human_review && <StatusBadge status="review" title={f.review_reasons.join("; ")} />}
+                <td className="nowrap"><StatusBadge status={f.status} />
+                  {f.engine?.status_changed && <span className="tag tag--warn" title={f.engine.rules.join("; ")}>corretto (modello: {f.llm_status})</span>}{f.needs_human_review && <StatusBadge status="review" title={f.review_reasons.join("; ")} />}
                   {f.confidence != null && <div className="muted small">confidenza {f.confidence.toFixed(2)}</div>}</td>
                 <td className="small">{f.missing_elements.join("; ") || "—"}</td>
                 <td className="small">{f.corrective_actions[0] ?? "—"}{f.corrective_actions.length > 1 && ` (+${f.corrective_actions.length - 1})`}</td>

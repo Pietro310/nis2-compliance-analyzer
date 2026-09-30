@@ -21,7 +21,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 6 | Catalogo requisiti | ✅ completata |
 | 7 | Analisi documento aziendale (upload, parsing, struttura, classificazione, requisiti pertinenti) | ✅ completata |
 | 8 | Analisi LLM strutturata requisito per requisito | ✅ completata |
-| 9 | Requirements Engine | da fare |
+| 9 | Requirements Engine (verifica deterministica degli esiti) | ✅ completata |
 | 10 | Report + frontend risultati | da fare |
 | 11 | Test (RAG evaluation) | da fare |
 | 12 | Hardening, sicurezza, documentazione | da fare |
@@ -437,11 +437,41 @@ QUEUED → RETRIEVING (fonti KB + evidenze) → ANALYZING (Qwen) → … → ANA
 
 Risultati in `GET /api/analyses/{id}/findings` (tabelle `findings`, `evidences`) e nella pagina dell'analisi: filtro per
 esito, dettaglio con requisito/fonte normativa a sinistra ed evidenze aziendali a destra, elementi, azioni, testo
-suggerito. Lo stato mostrato è quello proposto dal modello: la verifica deterministica (Requirements Engine) è la Fase 9,
-il report la Fase 10. La selezione si può modificare e l'analisi ripetere (i risultati vengono sostituiti).
+suggerito. L'esito mostrato è quello verificato dal Requirements Engine (Fase 9); il report è la Fase 10. La selezione si
+può modificare e l'analisi ripetere (i risultati vengono sostituiti).
 
 Tempi sul Mac mini: ~50–60 s per requisito con qwen3.5:9b (≈3.400 token di input, ≈600 di output).
 Test di qualità con il modello reale (risposta, non retrieval): `pytest -m integration tests/integration/test_live_assessment.py`.
+
+## Requirements Engine (Fase 9)
+
+Modulo deterministico `backend/app/services/analysis/engine.py` (versione registrata su ogni finding): l'LLM fa l'analisi
+semantica, il motore verifica coerenza e completezza e decide l'**esito finale** (`status`; quello del modello resta in
+`llm_status`).
+
+1. **Elementi richiesti**: quelli obbligatori del catalogo se definiti (un elemento del catalogo non valutato dal modello
+   conta come mancante), altrimenti quelli ricavati dal modello.
+2. **Copertura** di ogni elemento: *coperto* solo se il modello lo dà FOUND **e** lo collega a un'evidenza aziendale
+   esistente; FOUND/PARTIAL senza evidenza = *non verificato* (non conta come coperto).
+3. **Esito del motore**: tutti coperti → CONFORME; nessuno coperto/parziale → MANCANTE; altrimenti PARZIALE; nessun
+   elemento → NON_DETERMINABILE.
+4. **Esito finale** (il più prudente, mai incertezza → conformità):
+
+   | modello \ motore | CONFORME | PARZIALE | MANCANTE |
+   |---|---|---|---|
+   | CONFORME | CONFORME* | PARZIALE | MANCANTE |
+   | PARZIALE | PARZIALE | PARZIALE | MANCANTE |
+   | MANCANTE | NON_DETERMINABILE (contraddizione) | PARZIALE | MANCANTE |
+
+   \* solo con almeno una citazione aziendale verificata alla lettera, altrimenti NON_DETERMINABILE.
+   NON_DETERMINABILE e NON_APPLICABILE del modello restano tali (NON_APPLICABILE va sempre confermato).
+5. **Confidenza operativa** (§28): quella del modello, limitata da esito corretto (0,5), contraddizione (0,3), nessuna
+   citazione (0,4), evidenze deboli (0,5), elementi non validati (0,75) o ricavati dal modello (0,6), problemi
+   nell'output (0,6).
+
+Ogni correzione è spiegata (regole applicate, copertura) e rende il finding "da rivedere". Test: `tests/unit/analysis/
+test_engine.py` (tabella di decisione completa e caso della §51: responsabile ed evidenza presenti, periodicità assente →
+PARZIALE anche se il modello dice CONFORME).
 
 ## Troubleshooting
 

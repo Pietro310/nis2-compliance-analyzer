@@ -213,7 +213,7 @@ class AnalysisService:
         a.error_code = a.error_message = None
         a.progress_message = f"In coda: analisi di {selected} requisiti."
         a.summary = {k: v for k, v in a.summary.items() if k not in ("progress", "findings", "analyzed", "failed",
-                                                                      "needs_review")}
+                                                                      "needs_review", "engine_corrections")}
         self.session.commit()
         self._submit(a.id)
         return self.get(analysis_id)
@@ -227,7 +227,8 @@ class AnalysisService:
                 id=f.id, position=f.position, requirement_pk=f.requirement_pk, requirement_id=f.requirement_id,
                 variant=f.variant, title=f.title, requirement_text=f.requirement_text,
                 elements_source=f.elements_source, outcome=f.outcome, status=f.status, llm_status=f.llm_status,
-                confidence=f.confidence, summary=f.summary, reason=f.reason, elements=f.elements,
+                confidence=f.confidence, llm_confidence=f.llm_confidence, engine=f.engine,
+                summary=f.summary, reason=f.reason, elements=f.elements,
                 covered_elements=[e["name"] for e in f.elements if e["status"] == "FOUND"],
                 missing_elements=[e["name"] for e in f.elements if e["status"] != "FOUND"],
                 corrective_actions=f.corrective_actions, suggested_text=f.suggested_text,
