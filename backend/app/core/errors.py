@@ -83,3 +83,18 @@ class EmbeddingError(AppError):
 class QdrantUnavailableError(AppError):
     code = ErrorCode.QDRANT_UNAVAILABLE
     http_status = 503
+
+
+class UnsupportedFileError(AppError):
+    code = ErrorCode.UNSUPPORTED_FILE
+    http_status = 415
+
+
+class PasswordProtectedError(AppError):
+    code = ErrorCode.PASSWORD_PROTECTED_FILE
+    http_status = 422
+
+
+class ParsingError(AppError):
+    code = ErrorCode.PARSING_FAILED
+    http_status = 422

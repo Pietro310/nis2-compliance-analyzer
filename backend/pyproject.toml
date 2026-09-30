@@ -10,9 +10,13 @@ markers = [
     "integration: requires running local services (Ollama and/or Qdrant)",
 ]
 addopts = "-m 'not integration'"
+filterwarnings = [
+    # PyMuPDF's SWIG bindings on Python 3.13: harmless, upstream issue
+    "ignore:builtin type .* has no __module__ attribute:DeprecationWarning",
+]
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]

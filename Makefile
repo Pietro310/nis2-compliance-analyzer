@@ -39,5 +39,5 @@ test-integration: ## Integration tests against real Ollama + Qdrant
 	cd backend && .venv/bin/pytest -m integration
 
 lint:            ## Ruff + TypeScript typecheck
-	cd backend && .venv/bin/ruff check app tests alembic
+	cd backend && .venv/bin/ruff check app tests alembic ../scripts
 	cd frontend && npm run typecheck

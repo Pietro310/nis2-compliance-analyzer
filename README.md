@@ -14,7 +14,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | Fase | Contenuto | Stato |
 |---|---|---|
 | 1 | Scaffold, configurazione, Qdrant, FastAPI, React, health check | ✅ completata |
-| 2 | Document parsers (PDF, DOCX, XLSX, TXT, MD) | da fare |
+| 2 | Document parsers (PDF, DOCX, XLSX, TXT, MD) | ✅ completata |
 | 3 | Knowledge Base + schema DB metadata | da fare |
 | 4 | Chunking + embedding + ingestione Qdrant | da fare |
 | 5 | Retrieval ibrido + debug retrieval | da fare |
@@ -118,7 +118,7 @@ Per cambiare LLM o modello di embedding basta modificare `LLM_MODEL` / `EMBEDDIN
 
 ```bash
 make test               # unit test, nessun servizio esterno richiesto
-make test-integration   # test contro Ollama e Qdrant reali (devono essere avviati)
+make test-integration   # test contro Ollama e Qdrant reali + parsing dei file in knowledge-base/
 make lint               # ruff + typecheck TypeScript
 ```
 
@@ -136,8 +136,9 @@ make lint               # ruff + typecheck TypeScript
 │   │   │   ├── llm/          # OllamaClient (unico punto di accesso HTTP a Ollama) + LLMProvider
 │   │   │   ├── embeddings/   # EmbeddingProvider + OllamaEmbeddingProvider
 │   │   │   ├── rag/          # VectorStore + QdrantVectorStore (retrieval: Fase 5)
+│   │   │   ├── parsers/      # DocumentParser + PDF/DOCX/XLSX/TXT/MD, detection, OCR interface
 │   │   │   ├── system/       # health/readiness
-│   │   │   └── parsers/ requirements/ analysis/ reports/   # fasi successive
+│   │   │   └── requirements/ analysis/ reports/   # fasi successive
 │   │   ├── repositories/     # accesso dati (Fase 3)
 │   │   ├── prompts/          # prompt versionati in Markdown
 │   │   └── main.py
@@ -148,16 +149,54 @@ make lint               # ruff + typecheck TypeScript
 ├── data/{knowledge_base,uploads,processed,reports,temp}/   # dati runtime (esclusi da git)
 ├── qdrant_storage/           # persistenza Qdrant (esclusa da git)
 ├── knowledge-base/           # cartella sorgente delle fonti fornite dall'utente (esclusa da git)
-├── scripts/verify_environment.py
+├── scripts/{verify_environment,inspect_document}.py
 ├── docs/architecture.md
 ├── docker-compose.yml
 └── Makefile
 ```
 
+## Parsing dei documenti (Fase 2)
+
+Ogni file passa per un unico punto di ingresso, `ParserRegistry.parse()`:
+
+1. **rilevamento del formato dal contenuto** (magic bytes), che deve coincidere con l'estensione;
+   vengono rifiutati file Office cifrati/protetti da password, formati legacy `.doc/.xls`,
+   pacchetti con macro, ZIP bomb e file binari mascherati da testo;
+2. **parser specifico** (`PdfParser`, `DocxParser`, `XlsxParser`, `TxtParser`, `MarkdownParser`,
+   tutti implementazioni di `DocumentParser`);
+3. **modello normalizzato** `DocumentContent`: blocchi ordinati (titoli, paragrafi, punti elenco,
+   tabelle, righe di foglio, note), albero delle sezioni con breadcrumb, info per pagina/foglio,
+   warning, checksum SHA-256, parser e versione usati.
+
+Ogni blocco ha una **provenienza citabile**, ad esempio:
+`pagina 5 – §2.2.1 ID.RA-01` · `sezione «Account privilegiati» / paragrafo 2` ·
+`Foglio "Misure di sicurezza", celle A3:G3` · `§4.2 Account privilegiati / righe 12–14`.
+
+**PDF scansionati:** se un PDF non ha testo estraibile (o il testo è illeggibile) lo stato è
+`OCR_REQUIRED` e **nessun contenuto viene restituito**; se solo alcune pagine sono scansioni lo stato è
+`PARTIAL` e le pagine sono elencate nei warning. L'OCR locale è predisposto tramite l'interfaccia
+`OCRProvider` (non implementato nell'MVP).
+
+Per vedere esattamente cosa viene estratto da un file:
+
+```bash
+backend/.venv/bin/python scripts/inspect_document.py knowledge-base/Allegato-1-importanti.pdf --sections --blocks 40
+backend/.venv/bin/python scripts/inspect_document.py documento.docx --json /tmp/estratto.json
+```
+
+Limiti noti (documentati in `backend/app/services/parsers/pdf_parser.py`): nei PDF privi di struttura logica
+i titoli sono riconosciuti in modo euristico (numerazione, grassetto, corpo del carattere); i layout
+multicolonna sono letti riga per riga; le informazioni solo grafiche (es. pallini colorati) non sono testo.
+Nei DOCX la numerazione automatica di Word non viene ricostruita.
+
+> **Licenza PyMuPDF:** AGPL-3.0. Adatta all'uso locale/interno; valutare la licenza commerciale prima di
+> distribuire il software a terzi.
+
 ## Knowledge Base
 
-La cartella `knowledge-base/` contiene le fonti normative fornite (PDF e XLSX ACN/NIS2).
-L'ingestione (parsing → chunking → embedding → Qdrant) arriverà nelle Fasi 2–4 tramite la sezione
+La cartella `knowledge-base/` contiene le fonti normative fornite (PDF e XLSX ACN/NIS2); tutte vengono
+già lette correttamente dai parser (test di regressione: `make test-integration`).
+L'ingestione (chunking → embedding → Qdrant) arriverà nelle Fasi 3–4 tramite la sezione
 "Knowledge Base" dell'interfaccia e lo script `scripts/ingest_kb.py`. Fino ad allora la dashboard mostra
 "Knowledge Base non configurata".
 

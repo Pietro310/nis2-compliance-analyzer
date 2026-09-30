@@ -1,4 +1,4 @@
-# Runtime dependencies (Phase 1). Parsers/other libs are added in the phase that uses them.
+# Runtime dependencies. Libraries are added in the phase that first uses them.
 fastapi>=0.142,<1.0
 uvicorn[standard]>=0.54,<1.0
 pydantic>=2.13,<3.0
@@ -7,3 +7,10 @@ SQLAlchemy>=2.1,<2.2
 alembic>=1.20,<2.0
 httpx>=0.28,<1.0            # Ollama HTTP client
 qdrant-client>=1.19,<1.20   # official Qdrant client (REST mode, no telemetry); pin minor = server minor
+
+# Document parsing (Phase 2)
+# NOTE: PyMuPDF is AGPL-3.0 (commercial licence available from Artifex). Fine for
+# local/internal use; review licensing before distributing the software to third parties.
+pymupdf>=1.28,<1.29
+python-docx>=1.2,<2.0
+openpyxl>=3.1,<3.2

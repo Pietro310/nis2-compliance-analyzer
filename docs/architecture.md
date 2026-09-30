@@ -8,13 +8,15 @@
 3. **Astrazioni sostituibili**: il codice di business dipende da interfacce, non da implementazioni.
 4. **Grounding e tracciabilità** prima di tutto (vedi specifica §24–§29, §41, §56).
 
-## Astrazioni (Fase 1)
+## Astrazioni
 
 | Interfaccia | Implementazione | File |
 |---|---|---|
 | `LLMProvider` | `OllamaLLMProvider` | `backend/app/services/llm/` |
 | `EmbeddingProvider` | `OllamaEmbeddingProvider` | `backend/app/services/embeddings/` |
 | `VectorStore` | `QdrantVectorStore` | `backend/app/services/rag/vector_store.py` |
+| `DocumentParser` | `PdfParser`, `DocxParser`, `XlsxParser`, `TxtParser`, `MarkdownParser` | `backend/app/services/parsers/` |
+| `OCRProvider` | `NoOCRProvider` (OCR non attivo nell'MVP) | `backend/app/services/parsers/ocr.py` |
 
 Tutte le chiamate HTTP a Ollama passano da `OllamaClient` (timeout, retry controllati, mappatura errori,
 log della durata). Le istanze sono costruite in un unico punto, `backend/app/core/dependencies.py`:
@@ -73,3 +75,29 @@ I codici sono l'enum `ErrorCode` (`backend/app/core/errors.py`). Le eccezioni no
 | Backend + frontend dev | < 1 GB |
 
 Da qui `MAX_CONCURRENT_LLM_JOBS=1` di default.
+
+## Parsing (Fase 2)
+
+```
+file ──► detect_file()  (magic bytes ≡ estensione; rifiuto cifrati/macro/legacy/zip-bomb/binari)
+     ──► DocumentParser.parse()  ──► ParsedParts
+     ──► ParserRegistry: + checksum SHA-256, parser/versione, durata ──► DocumentContent
+```
+
+`DocumentContent` è il contratto tra parsing e fasi successive (chunking, analisi, citazioni):
+
+| Elemento | Contenuto |
+|---|---|
+| `blocks[]` | `heading` · `paragraph` · `list_item` · `table` · `sheet_row` · `footnote`, in ordine di lettura |
+| `Block.location` | formato + breadcrumb + pagina/bbox (PDF) · indice paragrafo/tabella (DOCX) · righe (TXT/MD) · foglio/riga/range celle (XLSX) |
+| `Block.identifiers` | codici normativi trovati nel testo (GV.OC-04, IS-1, POL-01, art. 21) |
+| `sections[]` | albero delle sezioni (livello, numero, titolo, parent, breadcrumb) |
+| `pages[]` / `sheets[]` | qualità del testo per pagina (OCR) · header e righe per foglio |
+| `status` | `OK` · `PARTIAL` · `OCR_REQUIRED` (in questo caso nessun blocco) |
+
+Il `DocumentBuilder` condiviso garantisce che tutti i formati producano sezioni e breadcrumb con la
+stessa logica (stack dei livelli: un titolo di livello N chiude le sezioni di livello ≥ N).
+
+Validazione sulle fonti reali: le misure e i punti estratti dagli Allegati 1 e 2 (PDF) coincidono al
+100% con i fogli XLSX ufficiali ACN (37 misure/87 punti e 43 misure/116 punti),
+verificato da `tests/integration/test_kb_parsing.py`.
