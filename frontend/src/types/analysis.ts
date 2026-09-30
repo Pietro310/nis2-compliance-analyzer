@@ -105,6 +105,8 @@ export interface AnalysisSummaryData {
   analyzed?: number;
   failed?: number;
   needs_review?: number;
+  engine_corrections?: number;
+  human_reviewed?: number;
 }
 
 export interface AnalysisSummary {
@@ -252,7 +254,23 @@ export interface Finding {
   error_message: string | null;
   company_evidence: Evidence[];
   regulatory_evidence: Evidence[];
+  review_status: "pending" | "confirmed" | "overridden";
+  reviewed_status: AssessmentStatus | null;
+  effective_status: AssessmentStatus;
+  review_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
   created_at: string;
+}
+
+export interface ReportInfo {
+  id: string;
+  version: number;
+  reason: "analysis_completed" | "human_review" | "manual";
+  generator_version: string;
+  created_at: string;
+  html_url: string;
+  csv_url: string;
 }
 
 export interface EngineDecision {

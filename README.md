@@ -22,7 +22,7 @@ Knowledge Base normativa (NIS2, documenti ACN, misure, linee guida). LLM + RAG +
 | 7 | Analisi documento aziendale (upload, parsing, struttura, classificazione, requisiti pertinenti) | ✅ completata |
 | 8 | Analisi LLM strutturata requisito per requisito | ✅ completata |
 | 9 | Requirements Engine (verifica deterministica degli esiti) | ✅ completata |
-| 10 | Report + frontend risultati | da fare |
+| 10 | Report, revisione umana, storico e dashboard | ✅ completata |
 | 11 | Test (RAG evaluation) | da fare |
 | 12 | Hardening, sicurezza, documentazione | da fare |
 
@@ -437,8 +437,8 @@ QUEUED → RETRIEVING (fonti KB + evidenze) → ANALYZING (Qwen) → … → ANA
 
 Risultati in `GET /api/analyses/{id}/findings` (tabelle `findings`, `evidences`) e nella pagina dell'analisi: filtro per
 esito, dettaglio con requisito/fonte normativa a sinistra ed evidenze aziendali a destra, elementi, azioni, testo
-suggerito. L'esito mostrato è quello verificato dal Requirements Engine (Fase 9); il report è la Fase 10. La selezione si
-può modificare e l'analisi ripetere (i risultati vengono sostituiti).
+suggerito. L'esito mostrato è quello verificato dal Requirements Engine (Fase 9), eventualmente modificato da un revisore
+(Fase 10). La selezione si può modificare e l'analisi ripetere (i risultati vengono sostituiti).
 
 Tempi sul Mac mini: ~50–60 s per requisito con qwen3.5:9b (≈3.400 token di input, ≈600 di output).
 Test di qualità con il modello reale (risposta, non retrieval): `pytest -m integration tests/integration/test_live_assessment.py`.
@@ -472,6 +472,29 @@ semantica, il motore verifica coerenza e completezza e decide l'**esito finale**
 Ogni correzione è spiegata (regole applicate, copertura) e rende il finding "da rivedere". Test: `tests/unit/analysis/
 test_engine.py` (tabella di decisione completa e caso della §51: responsabile ed evidenza presenti, periodicità assente →
 PARZIALE anche se il modello dice CONFORME).
+
+## Report e revisione umana (Fase 10)
+
+Al termine dell'analisi dei requisiti la pipeline passa per `BUILDING_REPORT` e arriva a **`COMPLETED`**, generando il
+report (`backend/app/services/analysis/report.py`, deterministico: nessun testo è scritto da un LLM in questa fase).
+
+- **Contenuto** (§31): informazioni dell'analisi (ID, date, documenti con SHA-256, impronta KB e fonti normative
+  effettivamente citate con versione, modelli, prompt, versione del Requirements Engine), executive summary per esito,
+  matrice dei requisiti, dettaglio di ogni requisito (spiegazione, evidenze, elementi coperti/mancanti, azioni, testo
+  suggerito, fonte, revisione umana) e la dichiarazione che non è una certificazione legale (§30).
+- **Formati**: JSON (`GET /api/analyses/{id}/report`), HTML stampabile (`/report.html`, PDF con «Stampa → Salva come
+  PDF»), CSV della matrice per Excel (`/report.csv`, `;` e UTF-8 con BOM). File in `data/reports/`.
+- **Versioni**: ogni report è una versione immutabile (`reports`); una nuova versione viene creata a fine analisi, a ogni
+  revisione umana e su richiesta (`POST /api/analyses/{id}/report`, pulsante «Rigenera»). Le versioni precedenti restano
+  consultabili.
+- **Revisione umana** (`PATCH /api/analyses/{id}/findings/{finding_id}`): *conferma* l'esito, *modifica* l'esito (nuovo
+  stato + motivazione obbligatoria) o *annulla* la revisione. L'esito del Requirements Engine resta registrato accanto a
+  quello del revisore; ogni decisione è nel registro di audit. Il report e i conteggi usano l'esito del revisore.
+- **Pagine**: nella pagina dell'analisi il riquadro «Report» (apri, scarica HTML/CSV, rigenera) e la revisione nel
+  dettaglio di ogni requisito; **Storico analisi** (analisi concluse con esiti e report); la **Dashboard** mostra analisi
+  effettuate, in corso, completate, esiti da rivedere e ultimi report (§32).
+- Citazioni (§35): le fonti normative aprono la fonte nella Knowledge Base; le evidenze aziendali riportano documento e
+  posizione (il modello dati conserva `chunk_id` per l'anteprima futura della porzione di documento).
 
 ## Troubleshooting
 

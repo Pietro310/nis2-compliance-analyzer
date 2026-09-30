@@ -139,6 +139,9 @@ class Analysis(Base):
     findings: Mapped[list[Finding]] = relationship(
         back_populates="analysis", cascade="all, delete-orphan", order_by="Finding.position"
     )
+    reports: Mapped[list[Report]] = relationship(
+        back_populates="analysis", cascade="all, delete-orphan", order_by="Report.version.desc()"
+    )
 
 
 class AnalysisDocument(Base):
@@ -235,9 +238,20 @@ class Finding(Base):
     llm: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     error_code: Mapped[str | None] = mapped_column(String(40))
     error_message: Mapped[str | None] = mapped_column(Text)
+    # Human review (spec §30): the person keeps the final decision.
+    review_status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | confirmed | overridden
+    reviewed_status: Mapped[str | None] = mapped_column(String(20))  # set when overridden
+    review_note: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[str | None] = mapped_column(String(60))
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
     analysis: Mapped[Analysis] = relationship(back_populates="findings")
+
+    @property
+    def effective_status(self) -> str:
+        """Human decision when overridden, otherwise the Requirements Engine status."""
+        return self.reviewed_status if self.review_status == "overridden" and self.reviewed_status else self.status
     evidences: Mapped[list[Evidence]] = relationship(
         back_populates="finding", cascade="all, delete-orphan", order_by="Evidence.position"
     )
@@ -268,3 +282,22 @@ class Evidence(Base):
     score: Mapped[float | None] = mapped_column(Float)
 
     finding: Mapped[Finding] = relationship(back_populates="evidences")
+
+
+class Report(Base):
+    """Versioned snapshot of an analysis report (spec §31). Files live in data/reports/."""
+
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("analysis_id", "version", name="uq_report_version"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    generator_version: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(String(40))  # analysis_completed | human_review | manual
+    content: Mapped[dict[str, Any]] = mapped_column(JSON)
+    html_filename: Mapped[str] = mapped_column(String(120))
+    csv_filename: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    analysis: Mapped[Analysis] = relationship(back_populates="reports")

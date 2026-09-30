@@ -104,6 +104,9 @@ class AuditEventType(StrEnum):
     REQUIREMENT_ANALYZED = "REQUIREMENT_ANALYZED"
     REQUIREMENT_ANALYSIS_FAILED = "REQUIREMENT_ANALYSIS_FAILED"
     ANALYSIS_ANALYZED = "ANALYSIS_ANALYZED"
+    FINDING_REVIEWED = "FINDING_REVIEWED"
+    REPORT_GENERATED = "REPORT_GENERATED"
+    REPORT_FAILED = "REPORT_FAILED"
 
 
 class VectorIndexStatus(StrEnum):
@@ -129,7 +132,7 @@ class AnalysisStatus(StrEnum):
     PREPARED = "PREPARED"
     RETRIEVING = "RETRIEVING"
     ANALYZING = "ANALYZING"
-    ANALYZED = "ANALYZED"  # requirement-by-requirement LLM analysis done (Phase 8); engine + report follow
+    ANALYZED = "ANALYZED"  # findings stored, report not (yet) generated
     BUILDING_REPORT = "BUILDING_REPORT"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"

@@ -1,6 +1,10 @@
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
+import { analysisService } from "../../services/analysisService";
+import { ApiError } from "../../services/apiClient";
 import type { AssessmentStatus, Evidence, Finding } from "../../types/analysis";
+import { formatDateTime } from "../../utils/format";
+import { ErrorNotice } from "../common/ErrorNotice";
 import { StatusBadge } from "../status/StatusBadge";
 
 const FILTERS: [string, string][] = [
@@ -51,18 +55,90 @@ function EngineBlock({ f }: { f: Finding }) {
   );
 }
 
-function FindingDetail({ f }: { f: Finding }) {
+const ALL_STATUSES: AssessmentStatus[] = ["CONFORME", "PARZIALE", "MANCANTE", "NON_APPLICABILE", "NON_DETERMINABILE"];
+const STATUS_TEXT: Record<AssessmentStatus, string> = {
+  CONFORME: "Conforme", PARZIALE: "Parziale", MANCANTE: "Mancante", NON_APPLICABILE: "Non applicabile",
+  NON_DETERMINABILE: "Non determinabile",
+};
+
+/** Human review (spec §30): the person confirms or overrides the assessment; the report is regenerated. */
+function ReviewBox({ f, analysisId, editable, onChange }: {
+  f: Finding; analysisId: string; editable: boolean; onChange: (f: Finding) => void;
+}) {
+  const [mode, setMode] = useState<"view" | "override">("view");
+  const [status, setStatus] = useState<AssessmentStatus>(f.effective_status);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const send = async (body: Parameters<typeof analysisService.review>[2]) => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await analysisService.review(analysisId, f.id, body));
+      setMode("view");
+      setNote("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError(String(err), "UNKNOWN", 0));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="review">
+      <h4>Revisione umana</h4>
+      {error && <ErrorNotice error={error} />}
+      {f.review_status === "pending"
+        ? <p className="muted small">Non ancora revisionato. L'esito finale resta quello verificato automaticamente finché una
+            persona non lo conferma o lo modifica.</p>
+        : <p className="small"><StatusBadge status={`rv_${f.review_status}`} />{" "}
+            {f.review_status === "overridden" && <>esito impostato a <StatusBadge status={f.effective_status} /> (verifica automatica: {STATUS_TEXT[f.status]}) · </>}
+            {f.review_note && <>«{f.review_note}» · </>}{f.reviewed_by}, {formatDateTime(f.reviewed_at)}</p>}
+      {editable && mode === "view" && (
+        <div className="actions">
+          {f.review_status !== "confirmed" && <button className="button button--small" disabled={busy}
+            onClick={() => void send({ decision: "confirm" })}>Conferma esito</button>}
+          <button className="button button--small" disabled={busy} onClick={() => setMode("override")}>Modifica esito</button>
+          {f.review_status !== "pending" && <button className="button button--small" disabled={busy}
+            onClick={() => void send({ decision: "reset" })}>Annulla revisione</button>}
+        </div>
+      )}
+      {editable && mode === "override" && (
+        <div className="form-grid">
+          <label className="field"><span className="field__label">Nuovo esito</span>
+            <select value={status} onChange={(e) => setStatus(e.target.value as AssessmentStatus)}>
+              {ALL_STATUSES.map((x) => <option key={x} value={x}>{STATUS_TEXT[x]}</option>)}
+            </select></label>
+          <label className="field field--wide"><span className="field__label">Motivazione (obbligatoria)</span>
+            <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} /></label>
+          <div className="actions">
+            <button className="button button--small button--primary" disabled={busy || note.trim().length < 5}
+              onClick={() => void send({ decision: "override", status, note })}>Salva</button>
+            <button className="button button--small" onClick={() => setMode("view")}>Annulla</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FindingDetail({ f, analysisId, editable, onChange }: {
+  f: Finding; analysisId: string; editable: boolean; onChange: (f: Finding) => void;
+}) {
   if (f.outcome === "failed") {
-    return <p className="notice notice--danger">Analisi del requisito non riuscita: {f.error_message} ({f.error_code})</p>;
+    return (<>
+      <p className="notice notice--danger">Analisi del requisito non riuscita: {f.error_message} ({f.error_code})</p>
+      <ReviewBox f={f} analysisId={analysisId} editable={editable} onChange={onChange} />
+    </>);
   }
   return (
     <div className="finding">
       <EngineBlock f={f} />
       <p><strong>{f.summary}</strong></p>
       <p>{f.reason}</p>
-      {f.needs_human_review && (
+      {f.needs_human_review && f.review_status === "pending" && (
         <div className="notice notice--warning small"><strong>Da rivedere:</strong> {f.review_reasons.join("; ")}</div>
       )}
+      <ReviewBox f={f} analysisId={analysisId} editable={editable} onChange={onChange} />
       <div className="split">
         <section>
           <h4>Requisito e fonte normativa</h4>
@@ -109,12 +185,16 @@ function FindingDetail({ f }: { f: Finding }) {
 }
 
 /** Findings of the requirement-by-requirement analysis (spec §21–§28); the full report comes with Phase 10. */
-export function FindingsList({ findings }: { findings: Finding[] }) {
+const toReview = (f: Finding) => f.needs_human_review && f.review_status === "pending";
+
+export function FindingsList({ findings, analysisId, editable, onChange }: {
+  findings: Finding[]; analysisId: string; editable: boolean; onChange: (f: Finding) => void;
+}) {
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState<string | null>(null);
-  const count = (k: string) => (k === "all" ? findings.length : k === "review"
-    ? findings.filter((f) => f.needs_human_review).length : findings.filter((f) => f.status === k).length);
-  const visible = findings.filter((f) => filter === "all" || (filter === "review" ? f.needs_human_review : f.status === filter as AssessmentStatus));
+  const match = (f: Finding, k: string) => k === "all" || (k === "review" ? toReview(f) : f.effective_status === k);
+  const count = (k: string) => findings.filter((f) => match(f, k)).length;
+  const visible = findings.filter((f) => match(f, filter));
   return (
     <section className="card">
       <div className="card__header">
@@ -139,14 +219,16 @@ export function FindingsList({ findings }: { findings: Finding[] }) {
                 style={{ cursor: "pointer" }}>
                 <td className="nowrap"><span className="mono table__link">{f.requirement_id}</span>
                   {f.variant && <span className="muted small"> · {f.variant}</span>}<div className="small clamp">{f.title}</div></td>
-                <td className="nowrap"><StatusBadge status={f.status} />
-                  {f.engine?.status_changed && <span className="tag tag--warn" title={f.engine.rules.join("; ")}>corretto (modello: {f.llm_status})</span>}{f.needs_human_review && <StatusBadge status="review" title={f.review_reasons.join("; ")} />}
+                <td className="nowrap"><StatusBadge status={f.effective_status} />
+                  {f.engine?.status_changed && <span className="tag tag--warn" title={f.engine.rules.join("; ")}>corretto (modello: {f.llm_status})</span>}
+                  {f.review_status !== "pending" ? <StatusBadge status={`rv_${f.review_status}`} title={f.review_note ?? ""} />
+                    : f.needs_human_review && <StatusBadge status="review" title={f.review_reasons.join("; ")} />}
                   {f.confidence != null && <div className="muted small">confidenza {f.confidence.toFixed(2)}</div>}</td>
                 <td className="small">{f.missing_elements.join("; ") || "—"}</td>
                 <td className="small">{f.corrective_actions[0] ?? "—"}{f.corrective_actions.length > 1 && ` (+${f.corrective_actions.length - 1})`}</td>
               </tr>
               {open === f.id && (
-                <tr><td colSpan={4}><FindingDetail f={f} /></td></tr>
+                <tr><td colSpan={4}><FindingDetail f={f} analysisId={analysisId} editable={editable} onChange={onChange} /></td></tr>
               )}
             </Fragment>
           ))}

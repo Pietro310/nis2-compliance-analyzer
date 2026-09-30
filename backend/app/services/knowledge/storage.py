@@ -66,6 +66,7 @@ class FileStorage:
         settings.ensure_directories()
         self.kb_dir = settings.knowledge_base_dir
         self.uploads_dir = settings.uploads_dir
+        self.reports_dir = settings.reports_dir
         self.processed_dir = settings.processed_dir
         self.temp_dir = settings.temp_dir
 
@@ -127,6 +128,20 @@ class FileStorage:
     def delete_upload(self, stored_filename: str | None) -> None:
         if stored_filename:
             self.upload_path(stored_filename).unlink(missing_ok=True)
+
+    # ---------------------------------------------------------------- reports
+    def write_report(self, name: str, text: str) -> None:
+        path = _safe_join(self.reports_dir, name)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+
+    def report_path(self, name: str) -> Path:
+        return _safe_join(self.reports_dir, name)
+
+    def delete_report(self, name: str | None) -> None:
+        if name:
+            _safe_join(self.reports_dir, name).unlink(missing_ok=True)
 
     # ------------------------------------------------------ extracted content
     def write_processed(self, key: str, content: DocumentContent) -> str:

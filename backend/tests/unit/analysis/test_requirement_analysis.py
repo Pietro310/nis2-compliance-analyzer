@@ -79,7 +79,7 @@ def test_requirement_analysis_produces_grounded_findings(aclient):
         suggested="Il registro dei ruoli è tenuto da [RESPONSABILE DA DEFINIRE] e aggiornato ogni 30 giorni.",
     )]
     a, findings = run(aclient, a)
-    assert a["status"] == "ANALYZED" and a["analyzed_at"]
+    assert a["status"] == "COMPLETED" and a["analyzed_at"]
     assert a["summary"]["findings"] == {"PARZIALE": 1} and a["summary"]["failed"] == 0
     assert any(p["prompt_id"] == "requirement_analysis" for p in a["prompts"])
     f = findings[0]
@@ -146,7 +146,7 @@ def test_invalid_model_output_fails_only_that_requirement(aclient):
     select_only(aclient, a, {"GV.RR-02.1", "GV.RR-02.2"})
     aclient.llm.answers = ["non json", "{}", assessment()]  # 1st requirement: output + repair invalid
     a, findings = run(aclient, a)
-    assert a["status"] == "ANALYZED" and a["summary"]["failed"] == 1
+    assert a["status"] == "COMPLETED" and a["summary"]["failed"] == 1
     failed = next(f for f in findings if f["outcome"] == "failed")
     assert failed["status"] == "NON_DETERMINABILE" and failed["error_code"] == "ANALYSIS_FAILED"
     assert failed["needs_human_review"]
@@ -167,7 +167,7 @@ def test_model_unavailable_fails_the_analysis_and_retry_repeats_only_the_require
     aclient.llm.answers = [assessment()]
     assert aclient.post(f"/api/analyses/{a['id']}/retry").status_code == 202
     a = aclient.get(f"/api/analyses/{a['id']}").json()
-    assert a["status"] == "ANALYZED"
+    assert a["status"] == "COMPLETED"
     assert len(aclient.llm.calls) == calls + 1  # no new classification: the preparation is kept
 
 

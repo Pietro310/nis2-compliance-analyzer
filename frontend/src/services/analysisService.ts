@@ -1,5 +1,5 @@
 import type {
-  AnalysisCreate, AnalysisDetail, AnalysisReadiness, AnalysisRequirement, AnalysisSummary, CompanyDocument, Finding,
+  AnalysisCreate, AnalysisDetail, AnalysisReadiness, AnalysisRequirement, AnalysisSummary, CompanyDocument, Finding, ReportInfo, AssessmentStatus,
 } from "../types/analysis";
 import type { AuditEvent } from "../types/knowledge";
 import { apiDelete, apiGet, apiPatch, apiPostForm, apiPostJson } from "./apiClient";
@@ -21,6 +21,10 @@ export const analysisService = {
     apiPatch<AnalysisRequirement[]>(`/analyses/${id}/requirements`, { changes }),
   run: (id: string) => apiPostJson<AnalysisDetail>(`/analyses/${id}/run`),
   findings: (id: string, signal?: AbortSignal) => apiGet<Finding[]>(`/analyses/${id}/findings`, signal),
+  review: (id: string, findingId: string, body: { decision: "confirm" | "override" | "reset";
+    status?: AssessmentStatus; note?: string }) => apiPatch<Finding>(`/analyses/${id}/findings/${findingId}`, body),
+  generateReport: (id: string) => apiPostJson<ReportInfo>(`/analyses/${id}/report`),
+  reports: (id: string, signal?: AbortSignal) => apiGet<ReportInfo[]>(`/analyses/${id}/reports`, signal),
   events: (id: string, signal?: AbortSignal) => apiGet<AuditEvent[]>(`/analyses/${id}/events`, signal),
   cancel: (id: string) => apiPostJson<AnalysisDetail>(`/analyses/${id}/cancel`),
   retry: (id: string) => apiPostJson<AnalysisDetail>(`/analyses/${id}/retry`),

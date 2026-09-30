@@ -13,7 +13,7 @@ const NAV: NavItem[] = [
   { label: "Catalogo requisiti", to: "/requirements" },
   { label: "Nuova analisi", to: "/analyses/new" },
   { label: "Analisi", to: "/analyses" },
-  { label: "Storico analisi", phase: 10 },
+  { label: "Storico analisi", to: "/history" },
   { label: "Impostazioni", phase: 12 },
 ];
 

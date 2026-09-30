@@ -17,7 +17,7 @@ Each requirement gets a Finding; a requirement whose analysis fails is recorded 
 finding (NON_DETERMINABILE + error) and the analysis continues. The analysis fails as a whole
 only when the model runtime or the Knowledge Base index is unavailable.
 Each LLM assessment is verified by the deterministic Requirements Engine (Phase 9,
-app.services.analysis.engine) before it is stored; the report (Phase 10) continues from ANALYZED.
+app.services.analysis.engine) before it is stored; then BUILDING_REPORT -> COMPLETED (report, Phase 10).
 
 Runs on the analysis runner (one analysis at a time); LLM calls are additionally
 serialised by MAX_CONCURRENT_LLM_JOBS. Each step persists its state, so progress
@@ -52,6 +52,7 @@ from app.services.analysis.classification import DocumentClassifier, catalog_dom
 from app.services.analysis.discovery import DISCOVERY_VERSION, CandidateDiscovery, ChunkRef
 from app.services.analysis.documents import chunk_and_embed, chunk_vector, parse_document
 from app.services.analysis.engine import ENGINE_VERSION, evaluate
+from app.services.analysis.report import generate_report, summary_counts
 from app.services.analysis.structure import STRUCTURE_VERSION, build_excerpt
 from app.services.audit import record_event
 from app.services.embeddings.base import EmbeddingProvider
@@ -390,6 +391,7 @@ class AnalysisPipeline:
         a.status = AnalysisStatus.ANALYZED.value
         a.stage = None
         a.analyzed_at = utcnow()
+        a.summary = {**a.summary, **summary_counts(a)}
         a.progress_message = (f"Analisi requisiti completata: {len(rows)} requisiti, {review + failed} da rivedere"
                               + (f", {failed} non riusciti" if failed else "") + ".")
         record_event(session, AuditEventType.ANALYSIS_ANALYZED, entity_type="analysis", entity_id=a.id,
@@ -398,6 +400,27 @@ class AnalysisPipeline:
                               "duration_ms": _ms(started)})
         session.commit()
         logger.info("Analysis %s analyzed: %s (%d failed)", a.id, counts, failed)
+        self._build_report(session, a, reason="analysis_completed")
+
+    def _build_report(self, session: Session, a: Analysis, *, reason: str) -> None:
+        """BUILDING_REPORT -> COMPLETED. A report failure keeps the findings (status ANALYZED, retryable)."""
+        self._set(session, a, AnalysisStatus.BUILDING_REPORT, "report", "Generazione del report…")
+        try:
+            generate_report(session, self.storage, a, reason=reason)
+        except Exception as exc:  # noqa: BLE001 - findings stay available, the report can be regenerated
+            logger.exception("Report generation failed for analysis %s", a.id)
+            session.rollback()
+            a.status = AnalysisStatus.ANALYZED.value
+            a.stage = None
+            a.progress_message = "Analisi completata, ma la generazione del report non è riuscita: rigenerarlo."
+            record_event(session, AuditEventType.REPORT_FAILED, entity_type="analysis", entity_id=a.id,
+                         details={"error": f"{type(exc).__name__}: {str(exc)[:300]}"})
+            session.commit()
+            return
+        a.status = AnalysisStatus.COMPLETED.value
+        a.stage = None
+        a.finished_at = utcnow()
+        session.commit()
 
     def _corpus(self, session: Session, a: Analysis) -> tuple[CompanyCorpus, str, bool]:
         doc_ids = [link.document_id for link in a.documents]

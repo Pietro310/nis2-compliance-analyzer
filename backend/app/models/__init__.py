@@ -7,6 +7,7 @@ Phase 5: retrieval_traces (+ SQLite FTS5 table kb_chunks_fts, created by migrati
 Phase 6: requirements, prompt_versions, background_jobs.
 Phase 7: documents, document_chunks, analyses, analysis_documents, analysis_requirements.
 Phase 8: findings, evidences.
+Phase 10: reports (+ human review columns on findings).
 """
 
 from app.models.analysis import (
@@ -17,6 +18,7 @@ from app.models.analysis import (
     DocumentChunk,
     Evidence,
     Finding,
+    Report,
 )
 from app.models.audit import AuditEvent
 from app.models.index import EmbeddingCacheEntry, KnowledgeChunk, VectorIndex
@@ -26,7 +28,7 @@ from app.models.retrieval import RetrievalTrace
 
 __all__ = [
     "Analysis", "AnalysisDocument", "AnalysisRequirement", "AuditEvent", "CompanyDocument", "DocumentChunk",
-    "Evidence", "Finding",
+    "Evidence", "Finding", "Report",
     "BackgroundJob", "EmbeddingCacheEntry", "KnowledgeChunk", "KnowledgeDocument",
     "KnowledgeVersion", "PromptVersion", "Requirement", "RetrievalTrace", "VectorIndex",
 ]

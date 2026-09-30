@@ -51,6 +51,8 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   el_PARTIAL: { label: "Parziale", tone: "warning" },
   el_MISSING: { label: "Mancante", tone: "danger" },
   review: { label: "Da rivedere", tone: "warning" },
+  rv_confirmed: { label: "Confermato da revisore", tone: "success" },
+  rv_overridden: { label: "Modificato da revisore", tone: "info" },
   // classification
   cls_done: { label: "Classificato", tone: "success" },
   cls_failed: { label: "Non classificato", tone: "danger" },

@@ -14,6 +14,10 @@ import { ACTIVE_ANALYSIS_STATES, type AnalysisRequirement } from "../types/analy
 import { formatDateTime } from "../utils/format";
 import { ENTITY_LABELS, STAGE_LABELS } from "../utils/labels";
 
+const REPORT_REASONS: Record<string, string> = {
+  analysis_completed: "fine analisi", human_review: "dopo una revisione", manual: "generato manualmente",
+};
+
 export function AnalysisPage() {
   const { analysisId = "" } = useParams();
   const navigate = useNavigate();
@@ -27,6 +31,7 @@ export function AnalysisPage() {
   const events = useResource((s) => analysisService.events(analysisId, s), [analysisId, status]);
   const progressDone = a?.summary.progress?.done;
   const findings = useResource((s) => analysisService.findings(analysisId, s), [analysisId, status, progressDone]);
+  const reports = useResource((s) => analysisService.reports(analysisId, s), [analysisId, status]);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -114,12 +119,11 @@ export function AnalysisPage() {
             {a.analysis_requested_at && a.status === "ANALYZED" ? " · i risultati attuali verranno sostituiti" : ""}.</span>
         </div>
       )}
-      {a.status === "ANALYZED" && (
+      {(a.status === "ANALYZED" || a.status === "COMPLETED") && (
         <section className="notice notice--info">
-          <h2 className="notice__title">Analisi dei requisiti completata</h2>
-          <p>{a.progress_message} Ogni esito è stato verificato dal Requirements Engine sugli elementi con evidenza
-            verificata; dove il modello era meno prudente l'esito è stato corretto (indicato nella tabella). Il report
-            esportabile arriverà con la fase 10.</p>
+          <h2 className="notice__title">{a.status === "COMPLETED" ? "Analisi completata" : "Analisi dei requisiti completata"}</h2>
+          <p>{a.progress_message} Ogni esito è verificato dal Requirements Engine; dove il modello era meno prudente è stato
+            corretto (indicato in tabella). Revisionare gli esiti «da rivedere»: la decisione finale spetta a una persona.</p>
         </section>
       )}
       {s.findings && Object.keys(s.findings).length > 0 && (
@@ -130,9 +134,47 @@ export function AnalysisPage() {
           ))}
           {s.needs_review != null && <div className="summary__item summary__item--warn"><div className="summary__value">{s.needs_review}</div>
             <div className="summary__label">Da rivedere</div></div>}
+          {s.human_reviewed != null && <div className="summary__item"><div className="summary__value">{s.human_reviewed}</div>
+            <div className="summary__label">Revisionati</div></div>}
         </div>
       )}
-      {findings.data && findings.data.length > 0 && <FindingsList findings={findings.data} />}
+      {(a.status === "COMPLETED" || a.status === "ANALYZED") && (
+        <section className="card card--padded">
+          <div className="card__title-row">
+            <h2>Report</h2>
+            <div className="actions">
+              {reports.data?.[0] && <>
+                <a className="button button--primary" href={reports.data[0].html_url} target="_blank" rel="noreferrer">Apri report</a>
+                <a className="button" href={`${reports.data[0].html_url}&download=true`}>Scarica HTML</a>
+                <a className="button" href={reports.data[0].csv_url}>Scarica CSV (matrice)</a>
+              </>}
+              <button className="button" disabled={busy} onClick={() => void act(async () => {
+                await analysisService.generateReport(a.id);
+                void detail.refresh();
+                void reports.refresh();
+              })}>{reports.data?.length ? "Rigenera" : "Genera report"}</button>
+            </div>
+          </div>
+          {reports.data && reports.data.length === 0 && <p className="muted">Nessun report generato.</p>}
+          {reports.data?.[0] && (
+            <p className="muted small">Versione {reports.data[0].version} del {formatDateTime(reports.data[0].created_at)}
+              {" "}({REPORT_REASONS[reports.data[0].reason]}). Il report si aggiorna automaticamente a ogni revisione; per il PDF
+              aprirlo e usare «Stampa → Salva come PDF».
+              {reports.data.length > 1 && <> Versioni precedenti: {reports.data.slice(1).map((r) => (
+                <a key={r.id} href={r.html_url} target="_blank" rel="noreferrer"> v{r.version}</a>))}.</>}</p>
+          )}
+        </section>
+      )}
+      {findings.data && findings.data.length > 0 && (
+        <FindingsList findings={findings.data} analysisId={a.id}
+          editable={a.status === "COMPLETED" || a.status === "ANALYZED"}
+          onChange={(f) => {
+            findings.setData((prev) => prev?.map((x) => (x.id === f.id ? f : x)) ?? prev);
+            void detail.refresh();
+            void reports.refresh();
+            void events.refresh();
+          }} />
+      )}
 
       {s.applicable_requirements != null && (
         <div className="summary">

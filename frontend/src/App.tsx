@@ -4,6 +4,7 @@ import { AddKnowledgeSourcePage } from "./pages/AddKnowledgeSourcePage";
 import { AnalysesPage } from "./pages/AnalysesPage";
 import { AnalysisPage } from "./pages/AnalysisPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { KnowledgeBasePage } from "./pages/KnowledgeBasePage";
 import { KnowledgeSourcePage } from "./pages/KnowledgeSourcePage";
 import { NewAnalysisPage } from "./pages/NewAnalysisPage";
@@ -26,6 +27,7 @@ export function App() {
           <Route path="analyses" element={<AnalysesPage />} />
           <Route path="analyses/new" element={<NewAnalysisPage />} />
           <Route path="analyses/:analysisId" element={<AnalysisPage />} />
+          <Route path="history" element={<HistoryPage />} />
           <Route path="debug/rag" element={<RagDebugPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

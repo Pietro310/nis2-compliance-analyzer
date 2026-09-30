@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { AnalysesSummaryCard } from "../components/analysis/AnalysesSummaryCard";
 import { ErrorNotice } from "../components/common/ErrorNotice";
 import { KbSummary } from "../components/kb/KbSummary";
 import { KnowledgeBaseNotice } from "../components/status/KnowledgeBaseNotice";
@@ -18,7 +19,7 @@ export function DashboardPage() {
       <header className="page__header">
         <div>
           <h1>Dashboard</h1>
-          <p className="muted">Stato dei componenti locali e della Knowledge Base.</p>
+          <p className="muted">Stato dei componenti locali, della Knowledge Base e delle analisi.</p>
         </div>
         <button className="button" onClick={() => void refresh()} disabled={loading}>
           {loading ? "Verifica…" : "Aggiorna"}
@@ -27,6 +28,8 @@ export function DashboardPage() {
 
       {error && <ErrorNotice error={error} title="Impossibile leggere lo stato del sistema" />}
       {status && status.knowledge_base !== "ready" && <KnowledgeBaseNotice stats={kb.data} />}
+
+      <AnalysesSummaryCard />
 
       {kb.data && (
         <section className="card card--padded">

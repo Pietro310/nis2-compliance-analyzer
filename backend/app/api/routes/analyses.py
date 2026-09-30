@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
+from fastapi.responses import FileResponse
 
 from app.core.dependencies import get_analysis_service
 from app.schemas.analysis import (
@@ -15,6 +16,8 @@ from app.schemas.analysis import (
     AnalysisSummary,
     DocumentOut,
     FindingOut,
+    FindingReview,
+    ReportOut,
     SelectionUpdate,
 )
 from app.schemas.knowledge import AuditEventOut
@@ -90,6 +93,43 @@ def run_requirements(service: Service, analysis_id: str) -> AnalysisDetail:
 def findings(service: Service, analysis_id: str) -> list[FindingOut]:
     """Structured assessment of each analysed requirement, with company and regulatory evidence."""
     return service.findings(analysis_id)
+
+
+@router.patch("/{analysis_id}/findings/{finding_id}", response_model=FindingOut)
+def review_finding(service: Service, analysis_id: str, finding_id: str, body: FindingReview) -> FindingOut:
+    """Human review: confirm or override the assessment (with a note), or reset. Regenerates the report."""
+    return service.review_finding(analysis_id, finding_id, body)
+
+
+@router.post("/{analysis_id}/report", response_model=ReportOut, status_code=201)
+def generate_report(service: Service, analysis_id: str) -> ReportOut:
+    """Generate a new report version from the current findings and reviews."""
+    return service.generate_report(analysis_id)
+
+
+@router.get("/{analysis_id}/report", response_model=ReportOut)
+def get_report(service: Service, analysis_id: str, version: int | None = None) -> ReportOut:
+    """Latest report (or a given version) with its full content (spec §31)."""
+    return service.report(analysis_id, version)
+
+
+@router.get("/{analysis_id}/reports", response_model=list[ReportOut])
+def list_reports(service: Service, analysis_id: str) -> list[ReportOut]:
+    return service.reports(analysis_id)
+
+
+@router.get("/{analysis_id}/report.html")
+def report_html(service: Service, analysis_id: str, version: int | None = None,
+                download: bool = False) -> FileResponse:
+    path, name = service.report_file(analysis_id, "html", version)
+    return FileResponse(path, media_type="text/html; charset=utf-8", filename=name,
+                        content_disposition_type="attachment" if download else "inline")
+
+
+@router.get("/{analysis_id}/report.csv")
+def report_csv(service: Service, analysis_id: str, version: int | None = None) -> FileResponse:
+    path, name = service.report_file(analysis_id, "csv", version)
+    return FileResponse(path, media_type="text/csv; charset=utf-8", filename=name)
 
 
 @router.get("/{analysis_id}/events", response_model=list[AuditEventOut])

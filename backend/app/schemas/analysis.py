@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.enums import CompanyDocumentType, EntityType
+from app.models.enums import AssessmentStatus, CompanyDocumentType, EntityType
 
 MAX_DOCUMENTS_PER_ANALYSIS = 10
 
@@ -202,4 +202,38 @@ class FindingOut(BaseModel):
     error_message: str | None
     company_evidence: list[EvidenceOut]
     regulatory_evidence: list[EvidenceOut]
+    review_status: str  # pending | confirmed | overridden
+    reviewed_status: str | None
+    effective_status: str  # human decision when overridden, otherwise the engine status
+    review_note: str | None
+    reviewed_by: str | None
+    reviewed_at: datetime | None
     created_at: datetime
+
+
+class FindingReview(BaseModel):
+    """Human decision on a finding (spec §30): confirm the assessment, override it, or reset."""
+
+    decision: Literal["confirm", "override", "reset"]
+    status: AssessmentStatus | None = None  # required for "override"
+    note: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _check(self) -> FindingReview:
+        if self.decision == "override":
+            if self.status is None:
+                raise ValueError("Per modificare l'esito indicare il nuovo stato.")
+            if len((self.note or "").strip()) < 5:
+                raise ValueError("Per modificare l'esito è obbligatoria una motivazione.")
+        return self
+
+
+class ReportOut(BaseModel):
+    id: str
+    version: int
+    reason: str
+    generator_version: str
+    created_at: datetime
+    html_url: str
+    csv_url: str
+    content: dict[str, Any] | None = None

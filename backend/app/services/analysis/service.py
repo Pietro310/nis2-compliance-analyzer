@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable
 from datetime import timedelta
+from pathlib import Path
 from typing import BinaryIO
 
 from sqlalchemy import delete, select
@@ -13,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode, InvalidStateError, NotFoundError
-from app.models.analysis import Analysis, AnalysisDocument, CompanyDocument
+from app.models.analysis import Analysis, AnalysisDocument, CompanyDocument, Report
 from app.models.audit import AuditEvent
 from app.models.enums import AnalysisStatus, AuditEventType, EntityType
 from app.models.knowledge import utcnow
@@ -30,9 +32,12 @@ from app.schemas.analysis import (
     DocumentOut,
     EvidenceOut,
     FindingOut,
+    FindingReview,
+    ReportOut,
     SelectionUpdate,
 )
 from app.services.analysis.documents import upload_document
+from app.services.analysis.report import generate_report, summary_counts
 from app.services.audit import record_event
 from app.services.jobs import JobRunner
 from app.services.knowledge.service import kb_readiness
@@ -213,7 +218,8 @@ class AnalysisService:
         a.error_code = a.error_message = None
         a.progress_message = f"In coda: analisi di {selected} requisiti."
         a.summary = {k: v for k, v in a.summary.items() if k not in ("progress", "findings", "analyzed", "failed",
-                                                                      "needs_review", "engine_corrections")}
+                                                                      "needs_review", "engine_corrections",
+                                                                      "human_reviewed")}
         self.session.commit()
         self._submit(a.id)
         return self.get(analysis_id)
@@ -236,9 +242,82 @@ class AnalysisService:
                 validation_issues=f.validation_issues, retrieval_trace_id=f.retrieval_trace_id,
                 retrieval=f.retrieval, prompt=f.prompt, llm=f.llm, error_code=f.error_code,
                 error_message=f.error_message, company_evidence=[e for e in ev if e.kind == "company"],
-                regulatory_evidence=[e for e in ev if e.kind == "regulatory"], created_at=f.created_at,
+                regulatory_evidence=[e for e in ev if e.kind == "regulatory"], review_status=f.review_status,
+                reviewed_status=f.reviewed_status, effective_status=f.effective_status, review_note=f.review_note,
+                reviewed_by=f.reviewed_by, reviewed_at=f.reviewed_at, created_at=f.created_at,
             ))
         return out
+
+    def review_finding(self, analysis_id: str, finding_id: str, body: FindingReview) -> FindingOut:
+        a = self._require(analysis_id)
+        if a.status not in (AnalysisStatus.ANALYZED.value, AnalysisStatus.COMPLETED.value):
+            raise InvalidStateError("La revisione è possibile ad analisi dei requisiti completata.")
+        f = next((x for x in a.findings if x.id == finding_id), None)
+        if f is None:
+            raise NotFoundError("Esito non trovato in questa analisi.")
+        before = {"review_status": f.review_status, "status": f.effective_status}
+        if body.decision == "reset":
+            f.review_status, f.reviewed_status, f.review_note, f.reviewed_by, f.reviewed_at = \
+                "pending", None, None, None, None
+        else:
+            f.review_status = "confirmed" if body.decision == "confirm" else "overridden"
+            f.reviewed_status = body.status.value if body.decision == "override" and body.status else None
+            f.review_note = (body.note or "").strip() or None
+            f.reviewed_by = "local-user"
+            f.reviewed_at = utcnow()
+        a.summary = {**a.summary, **summary_counts(a)}
+        record_event(self.session, AuditEventType.FINDING_REVIEWED, entity_type="analysis", entity_id=a.id,
+                     details={"requirement_id": f.requirement_id, "variant": f.variant, "decision": body.decision,
+                              "before": before, "after": {"review_status": f.review_status,
+                                                          "status": f.effective_status},
+                              "engine_status": f.status, "note": f.review_note})
+        if a.status == AnalysisStatus.COMPLETED.value:
+            generate_report(self.session, self.storage, a, reason="human_review")
+        self.session.commit()
+        return next(x for x in self.findings(analysis_id) if x.id == finding_id)
+
+    def generate_report(self, analysis_id: str) -> ReportOut:
+        a = self._require(analysis_id)
+        if a.status not in (AnalysisStatus.ANALYZED.value, AnalysisStatus.COMPLETED.value) or not a.findings:
+            raise InvalidStateError("Il report si genera ad analisi dei requisiti completata.")
+        a.summary = {**a.summary, **summary_counts(a)}
+        report = generate_report(self.session, self.storage, a, reason="manual")
+        a.status = AnalysisStatus.COMPLETED.value
+        a.finished_at = a.finished_at or utcnow()
+        a.progress_message = "Analisi completata."
+        self.session.commit()
+        return self._report_out(report, with_content=True)
+
+    def reports(self, analysis_id: str) -> list[ReportOut]:
+        return [self._report_out(r) for r in self._require(analysis_id).reports]
+
+    def report(self, analysis_id: str, version: int | None = None) -> ReportOut:
+        return self._report_out(self._require_report(analysis_id, version), with_content=True)
+
+    def report_file(self, analysis_id: str, kind: str, version: int | None = None) -> tuple[Path, str]:
+        r = self._require_report(analysis_id, version)
+        name = r.html_filename if kind == "html" else r.csv_filename
+        path = self.storage.report_path(name)
+        if not path.is_file():
+            raise NotFoundError("File del report non trovato: rigenerare il report.")
+        a = r.analysis
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", a.title).strip("-")[:60] or "analisi"
+        return path, f"report-{slug}-v{r.version}.{kind}"
+
+    def _require_report(self, analysis_id: str, version: int | None) -> Report:
+        a = self._require(analysis_id)
+        reports = a.reports
+        r = next((x for x in reports if x.version == version), None) if version else (reports[0] if reports else None)
+        if r is None:
+            raise NotFoundError("Report non disponibile per questa analisi.")
+        return r
+
+    @staticmethod
+    def _report_out(r: Report, *, with_content: bool = False) -> ReportOut:
+        base = f"/api/analyses/{r.analysis_id}/report"
+        return ReportOut(id=r.id, version=r.version, reason=r.reason, generator_version=r.generator_version,
+                         created_at=r.created_at, html_url=f"{base}.html?version={r.version}",
+                         csv_url=f"{base}.csv?version={r.version}", content=r.content if with_content else None)
 
     def cancel(self, analysis_id: str) -> AnalysisDetail:
         a = self._require(analysis_id)
@@ -282,6 +361,9 @@ class AnalysisService:
         if a.status in ACTIVE_STATES:
             raise InvalidStateError("Analisi in corso: annullarla prima di eliminarla.")
         docs = [link.document for link in a.documents]
+        for r in a.reports:
+            self.storage.delete_report(r.html_filename)
+            self.storage.delete_report(r.csv_filename)
         traces = self.session.execute(delete(RetrievalTrace).where(RetrievalTrace.analysis_id == a.id)).rowcount
         record_event(self.session, AuditEventType.ANALYSIS_DELETED, entity_type="analysis", entity_id=a.id,
                      details={"title": a.title, "status": a.status, "documents": [d.filename for d in docs],
@@ -327,8 +409,8 @@ class AnalysisService:
     def _selection_open(a: Analysis) -> bool:
         """Prepared (Phase 7 done) and not running."""
         return a.prepared_at is not None and a.status in (
-            AnalysisStatus.PREPARED.value, AnalysisStatus.ANALYZED.value, AnalysisStatus.FAILED.value,
-            AnalysisStatus.CANCELLED.value)
+            AnalysisStatus.PREPARED.value, AnalysisStatus.ANALYZED.value, AnalysisStatus.COMPLETED.value,
+            AnalysisStatus.FAILED.value, AnalysisStatus.CANCELLED.value)
 
     def _submit(self, analysis_id: str) -> None:
         self.runner.submit(f"analysis:{analysis_id}", self.run_pipeline, analysis_id)
