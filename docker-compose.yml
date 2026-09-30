@@ -1,0 +1,21 @@
+# Local infrastructure. Only Qdrant runs in Docker.
+# Ollama runs NATIVELY on macOS: Docker on Mac has no access to the Apple
+# Silicon GPU (Metal), so a containerised Ollama would be CPU-only and far slower.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.19.1   # keep the minor aligned with qdrant-client in backend/requirements.txt
+    container_name: nis2-qdrant
+    restart: unless-stopped
+    ports:
+      # Bound to localhost only: the vector DB must not be reachable from the LAN.
+      - "127.0.0.1:6333:6333"   # REST
+      - "127.0.0.1:6334:6334"   # gRPC
+    volumes:
+      - ./qdrant_storage:/qdrant/storage   # persistence across restarts
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"   # privacy: no anonymous usage stats
+      QDRANT__LOG_LEVEL: "INFO"
+    deploy:
+      resources:
+        limits:
+          memory: 2g   # leave the bulk of the 16 GB unified memory to Ollama

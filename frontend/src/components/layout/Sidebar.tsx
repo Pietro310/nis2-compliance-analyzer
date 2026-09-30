@@ -1,0 +1,46 @@
+import { NavLink } from "react-router-dom";
+
+interface NavItem {
+  label: string;
+  to?: string; // undefined = not implemented yet (rendered disabled, not clickable)
+  phase?: number;
+}
+
+const NAV: NavItem[] = [
+  { label: "Dashboard", to: "/" },
+  { label: "Knowledge Base", phase: 3 },
+  { label: "Nuova analisi", phase: 7 },
+  { label: "Analisi in corso", phase: 7 },
+  { label: "Storico analisi", phase: 10 },
+  { label: "Impostazioni", phase: 12 },
+];
+
+export function Sidebar() {
+  return (
+    <aside className="sidebar">
+      <div className="sidebar__brand">
+        <span className="sidebar__logo">NIS2</span>
+        <span className="sidebar__title">Compliance Analysis</span>
+      </div>
+      <nav className="sidebar__nav" aria-label="Navigazione principale">
+        {NAV.map((item) =>
+          item.to ? (
+            <NavLink key={item.label} to={item.to} end
+              className={({ isActive }) => `nav-item${isActive ? " nav-item--active" : ""}`}>
+              {item.label}
+            </NavLink>
+          ) : (
+            <span key={item.label} className="nav-item nav-item--disabled" aria-disabled="true"
+              title={`Disponibile dalla fase ${item.phase} dello sviluppo`}>
+              {item.label}
+              <span className="nav-item__tag">fase {item.phase}</span>
+            </span>
+          ),
+        )}
+      </nav>
+      <div className="sidebar__footer">
+        Elaborazione locale: nessun documento viene inviato a servizi esterni.
+      </div>
+    </aside>
+  );
+}

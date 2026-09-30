@@ -1,0 +1,31 @@
+# Secrets / local config
+.env
+backend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Runtime data (documents, DB, vectors) - never commit
+data/**
+!data/**/
+!data/**/.gitkeep
+qdrant_storage/*
+!qdrant_storage/.gitkeep
+
+# Source documents dropped in by the user (may contain licensed/private material)
+knowledge-base/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

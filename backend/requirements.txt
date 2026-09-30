@@ -1,0 +1,9 @@
+# Runtime dependencies (Phase 1). Parsers/other libs are added in the phase that uses them.
+fastapi>=0.142,<1.0
+uvicorn[standard]>=0.54,<1.0
+pydantic>=2.13,<3.0
+pydantic-settings>=2.15,<3.0
+SQLAlchemy>=2.1,<2.2
+alembic>=1.20,<2.0
+httpx>=0.28,<1.0            # Ollama HTTP client
+qdrant-client>=1.19,<1.20   # official Qdrant client (REST mode, no telemetry); pin minor = server minor
