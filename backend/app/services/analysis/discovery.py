@@ -72,6 +72,8 @@ class Discovered:
     candidate: bool
     reasons: list[str]
     matches: list[dict[str, Any]] = field(default_factory=list)
+    expected: list[dict[str, Any]] = field(default_factory=list)  # catalog documents serving the requirement
+    primary: bool = False  # the catalog assigns it to an analysed document
 
     @property
     def sort_key(self) -> tuple[bool, float]:
@@ -133,19 +135,32 @@ class CandidateDiscovery:
 
     # ------------------------------------------------------------------ helpers
     def requirement_vectors(self, requirements: list[Requirement]) -> list[list[float]]:
-        model = self.embedder.model_name
-        texts = [requirement_query(r) for r in requirements]
-        keys = [hashlib.sha256(f"query|{REQUIREMENT_INSTRUCTION}|{t}".encode()).hexdigest() for t in texts]
-        cached = {e.text_sha256: _unpack(e.vector) for e in self.session.scalars(select(EmbeddingCacheEntry).where(
-            EmbeddingCacheEntry.model == model, EmbeddingCacheEntry.text_sha256.in_(set(keys))))}
-        missing = [(k, t) for k, t in dict(zip(keys, texts, strict=True)).items() if k not in cached]
-        if missing:
-            vectors = self.embedder.embed_queries([t for _, t in missing], instruction=REQUIREMENT_INSTRUCTION)
-            for (k, _), v in zip(missing, vectors, strict=True):
-                cached[k] = v
-                self.session.merge(EmbeddingCacheEntry(model=model, text_sha256=k, dimension=len(v), vector=_pack(v)))
-            self.session.flush()
-        return [cached[k] for k in keys]
+        return cached_embeddings(self.session, self.embedder, [requirement_query(r) for r in requirements],
+                                 instruction=REQUIREMENT_INSTRUCTION)
+
+
+def cached_embeddings(
+    session: Session, embedder: EmbeddingProvider, texts: list[str], *, instruction: str | None = None,
+) -> list[list[float]]:
+    """Embeddings of catalog-side texts (requirements, catalog documents) through the shared cache.
+
+    With `instruction` the texts are embedded as queries, otherwise as documents. Never use it for
+    company content: company vectors must not outlive the analysis they belong to."""
+    model = embedder.model_name
+    prefix = f"query|{instruction}|" if instruction else "doc|"
+    keys = [hashlib.sha256(f"{prefix}{t}".encode()).hexdigest() for t in texts]
+    cached = {e.text_sha256: _unpack(e.vector) for e in session.scalars(select(EmbeddingCacheEntry).where(
+        EmbeddingCacheEntry.model == model, EmbeddingCacheEntry.text_sha256.in_(set(keys))))}
+    missing = [(k, t) for k, t in dict(zip(keys, texts, strict=True)).items() if k not in cached]
+    if missing:
+        batch = [t for _, t in missing]
+        vectors = (embedder.embed_queries(batch, instruction=instruction) if instruction
+                   else embedder.embed_documents(batch))
+        for (k, _), v in zip(missing, vectors, strict=True):
+            cached[k] = v
+            session.merge(EmbeddingCacheEntry(model=model, text_sha256=k, dimension=len(v), vector=_pack(v)))
+        session.flush()
+    return [cached[k] for k in keys]
 
 
 def _normalised(m: np.ndarray) -> np.ndarray:

@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from datetime import date
 
 import numpy as np
 from sqlalchemy import delete, select
@@ -47,13 +48,16 @@ from app.models.analysis import Analysis, AnalysisRequirement, CompanyDocument, 
 from app.models.enums import AnalysisStatus, AssessmentStatus, AuditEventType, DocumentStatus
 from app.models.knowledge import utcnow
 from app.models.requirements import Requirement
-from app.services.analysis.assessment import CompanyCorpus, RequirementAssessor, verify
-from app.services.analysis.classification import DocumentClassifier, catalog_domains
+from app.services.analysis import temporal
+from app.services.analysis.assessment import AssessmentContext, CompanyCorpus, RequirementAssessor, verify
+from app.services.analysis.classification import DocumentClassifier, catalog_candidates, catalog_domains
 from app.services.analysis.discovery import DISCOVERY_VERSION, CandidateDiscovery, ChunkRef
+from app.services.analysis.document_map import DocumentMap, catalog_context, temporal_context
 from app.services.analysis.documents import chunk_and_embed, chunk_vector, parse_document
 from app.services.analysis.engine import ENGINE_VERSION
 from app.services.analysis.report import generate_report, summary_counts
 from app.services.analysis.structure import STRUCTURE_VERSION, build_excerpt
+from app.services.analysis.temporal import requirement_is_temporal
 from app.services.audit import record_event
 from app.services.embeddings.base import EmbeddingProvider
 from app.services.knowledge.service import kb_readiness
@@ -130,6 +134,7 @@ class AnalysisPipeline:
         warnings: list[str] = []
         usable_sources, fingerprint = kb_readiness(session)
         a.started_at = utcnow()
+        a.analysis_date = date.today()
         a.finished_at = a.prepared_at = None
         a.error_code = a.error_message = None
         a.llm_model = self.llm.model_name
@@ -159,6 +164,7 @@ class AnalysisPipeline:
             content = parse_document(session, self.storage, self.registry, s, link.document)
             if content is not None:
                 contents[link.document_id] = content
+                link.checks = temporal.analyse(content, a.analysis_date).as_dict()
             else:
                 link.classification_status = "skipped"
                 warnings.append(f"{link.document.filename}: {link.document.status_message}")
@@ -182,6 +188,7 @@ class AnalysisPipeline:
         # 3. classification + topics (LLM) ------------------------------------------------------------
         t = time.perf_counter()
         domains = catalog_domains(session)
+        dmap = DocumentMap.load(session)
         classifier = DocumentClassifier(s, self.llm)
         template = classifier.template()
         register_prompt(session, template)
@@ -195,8 +202,14 @@ class AnalysisPipeline:
             excerpt = build_excerpt(content, budget_tokens=s.analysis_classification_max_tokens,
                                     chars_per_token=s.chars_per_token)
             try:
+                candidates = catalog_candidates(session, self.embedder, content, excerpt)
                 result = classifier.classify(content, excerpt, filename=link.document.filename, domains=domains,
-                                             declared_type=link.declared_type)
+                                             declared_type=link.declared_type, candidates=candidates,
+                                             declared_catalog_code=link.declared_catalog_code)
+                declared = dmap.entry(link.declared_catalog_code)
+                if declared:  # the document stated by the user prevails over the proposal
+                    result["catalog_proposed"] = result.get("catalog")
+                    result["catalog"] = {**declared, "confidence": "alta", "mentioned": False, "origin": "user"}
             except AppError as exc:
                 link.classification_status = "failed"
                 link.classification = {"error_code": str(exc.code), "error": exc.message, "prompt": template.ref}
@@ -233,6 +246,16 @@ class AnalysisPipeline:
             raise AppError(f"Nessun requisito attivo del catalogo è applicabile al profilo «{a.entity_type}».",
                            code=ErrorCode.KB_NOT_READY)
         found = discovery.run(applicable, chunks, topic_letters)
+        # Document map: requirements the catalog assigns to the analysed document(s) are always proposed.
+        codes = {link.catalog_code for link in a.documents if link.catalog_code}
+        for d in found:
+            d.expected = dmap.expected(d.requirement.requirement_id, a.entity_type)
+            d.primary = any(x["code"] in codes for x in d.expected)
+            if d.primary:
+                owner = ", ".join(sorted(x["code"] for x in d.expected if x["code"] in codes))
+                d.reasons.insert(0, f"previsto dal catalogo documenti per {owner}")
+                d.candidate = True
+        found.sort(key=lambda d: (not d.primary, *d.sort_key))
         session.execute(delete(AnalysisRequirement).where(AnalysisRequirement.analysis_id == a.id))
         for rank, d in enumerate(found, start=1):
             r = d.requirement
@@ -240,7 +263,7 @@ class AnalysisPipeline:
                 analysis_id=a.id, requirement_pk=r.id, requirement_id=r.requirement_id, variant=r.variant,
                 title=r.title[:200], requirement_text_sha256=r.source_text_sha256, rank=rank, score=d.score,
                 domain_match=d.domain_match, candidate=d.candidate, selected=d.candidate, selection_origin="auto",
-                reasons=d.reasons, matches=d.matches,
+                reasons=d.reasons, matches=d.matches, catalog_documents=d.expected, catalog_primary=d.primary,
             ))
         durations["candidates"] = _ms(t)
         candidates = sum(1 for d in found if d.candidate)
@@ -303,7 +326,18 @@ class AnalysisPipeline:
                               "prompt": template.ref})
         session.commit()
 
-        corpus, documents_label, partial = self._corpus(session, a)
+        a.analysis_date = date.today()
+        for link in a.documents:  # validity is judged at THIS analysis date
+            doc = link.document
+            if doc.processed_filename and doc.status == DocumentStatus.PARSED.value:
+                link.checks = temporal.analyse(self.storage.read_processed(doc.processed_filename),
+                                               a.analysis_date).as_dict()
+        session.commit()
+        dmap = DocumentMap.load(session)
+        temporal_text, temporal_problem, temporal_reasons, ambiguous_blocks = temporal_context(list(a.documents))
+        borderline = any(((link.classification or {}).get("catalog") or {}).get("confidence") == "bassa"
+                         or (link.classification or {}).get("mismatch") for link in a.documents)
+        corpus, documents_label, partial = self._corpus(session, a, ambiguous_blocks)
         catalog = {r.id: r for r in session.scalars(select(Requirement).where(
             Requirement.id.in_([x.requirement_pk for x in rows])))}
         present = [catalog[x.requirement_pk] for x in rows if x.requirement_pk in catalog]
@@ -312,6 +346,7 @@ class AnalysisPipeline:
         session.commit()  # embedding cache entries
 
         counts: dict[str, int] = {}
+        relations: dict[str, int] = {}
         failed = review = corrected = 0
         for i, row in enumerate(rows, start=1):
             self._check_cancel(session, a)
@@ -333,8 +368,15 @@ class AnalysisPipeline:
                 a.status = AnalysisStatus.ANALYZING.value
                 a.stage = "llm"
                 a.progress_message = f"Requisito {i}/{len(rows)}: {label} — valutazione con {self.llm.model_name}…"
+                cat_text, expected, listed, codes = catalog_context(dmap, req.requirement_id, a.entity_type,
+                                                                    list(a.documents))
+                ctx = AssessmentContext(
+                    mode=a.analysis_mode, analysis_date=a.analysis_date, catalog_context=cat_text,
+                    temporal_context=temporal_text, catalog_listed=listed, expected_documents=expected,
+                    corpus_codes=codes, temporal_problem=temporal_problem, temporal_reasons=temporal_reasons,
+                    borderline_classification=borderline)
                 result = assessor.assess(a, req, corpus, vectors[req.id], documents_label=documents_label,
-                                         extraction_partial=partial)
+                                         extraction_partial=partial, context=ctx)
             except (OllamaUnavailableError, ModelNotInstalledError, QdrantUnavailableError, InvalidStateError):
                 raise  # nothing else can be analysed: the analysis fails, the cause is shown
             except AppError as exc:
@@ -346,7 +388,7 @@ class AnalysisPipeline:
                 continue
             v = result.value
             assert v is not None
-            verdict = verify(result, req, s)
+            verdict = verify(result, req, s, ctx)
             finding.elements_source = result.elements_source
             finding.llm_status = v.status
             finding.status = verdict.status
@@ -356,8 +398,24 @@ class AnalysisPipeline:
             finding.summary = v.summary.strip()
             finding.reason = v.reason.strip()
             finding.elements = result.elements
-            finding.corrective_actions = [x.strip() for x in v.corrective_actions if x.strip()]
-            finding.suggested_text = (v.suggested_text or "").strip() or None
+            actions = [x.strip() for x in v.corrective_actions if x.strip()]
+            if verdict.drop_suggested_text:  # the requirement belongs to another document: do not edit this one
+                actions = []
+            finding.corrective_actions = ([verdict.catalog_action] if verdict.catalog_action else []) + actions
+            finding.suggested_text = None if verdict.drop_suggested_text else ((v.suggested_text or "").strip() or None)
+            finding.recommendations = [x.strip() for x in v.recommendations if x.strip()]
+            finding.relation = verdict.relation
+            finding.confidence_label = verdict.confidence_label
+            finding.checks = {
+                "relation_reason": v.relation_reason.strip(), "llm_relation": v.relation,
+                "expected_documents": ctx.expected_documents, "catalog_listed": ctx.catalog_listed,
+                "mode": ctx.mode, "analysis_date": a.analysis_date.isoformat() if a.analysis_date else None,
+                "cause": verdict.cause, "approval": verdict.approval,
+                "temporal": {"requirement_temporal": requirement_is_temporal(req.description),
+                             "problem": ctx.temporal_problem, "reasons": ctx.temporal_reasons},
+                "ambiguous_evidence": result.ambiguous_evidence,
+                "limitations": result.limitations,
+            }
             finding.review_reasons = list(dict.fromkeys([*verdict.review_reasons, *result.review_reasons]))
             finding.needs_human_review = bool(finding.review_reasons) or finding.status == "NON_DETERMINABILE"
             finding.validation_issues = result.issues
@@ -368,6 +426,7 @@ class AnalysisPipeline:
             session.add(finding)
             review += int(finding.needs_human_review)
             corrected += int(finding.status != v.status)
+            relations[finding.relation or "?"] = relations.get(finding.relation or "?", 0) + 1
             counts[finding.status] = counts.get(finding.status, 0) + 1
             record_event(session, AuditEventType.REQUIREMENT_ANALYZED, entity_type="analysis", entity_id=a.id,
                          details={"requirement_id": row.requirement_id, "variant": row.variant,
@@ -382,7 +441,8 @@ class AnalysisPipeline:
 
         a.step_durations_ms = {**a.step_durations_ms, "requirements": _ms(started)}
         a.summary = {**a.summary, "findings": counts, "analyzed": len(rows), "failed": failed,
-                     "needs_review": review + failed, "engine_corrections": corrected}
+                     "needs_review": review + failed, "engine_corrections": corrected, "relations": relations,
+                     "analysis_mode": a.analysis_mode}
         a.status = AnalysisStatus.ANALYZED.value
         a.stage = None
         a.analyzed_at = utcnow()
@@ -417,7 +477,8 @@ class AnalysisPipeline:
         a.finished_at = utcnow()
         session.commit()
 
-    def _corpus(self, session: Session, a: Analysis) -> tuple[CompanyCorpus, str, bool]:
+    def _corpus(self, session: Session, a: Analysis, ambiguous_blocks: set[str] | None = None,
+                ) -> tuple[CompanyCorpus, str, bool]:
         doc_ids = [link.document_id for link in a.documents]
         chunks = list(session.scalars(select(DocumentChunk).where(DocumentChunk.document_id.in_(doc_ids))
                                       .order_by(DocumentChunk.document_id, DocumentChunk.chunk_index)))
@@ -436,6 +497,8 @@ class AnalysisPipeline:
             chunk_ids=[c.id for c in chunks], document_ids=[c.document_id for c in chunks],
             filenames=[docs[c.document_id].filename for c in chunks], citations=[c.citation for c in chunks],
             texts=[c.text for c in chunks], tokens=[c.token_estimate for c in chunks], matrix=matrix / norms,
+            ambiguous=[bool(set((c.location or {}).get("block_ids", [])) & (ambiguous_blocks or set()))
+                       for c in chunks],
         )
         label = ", ".join(d.filename for d in docs.values())
         partial = any(d.status == DocumentStatus.PARSED.value and d.status_message for d in docs.values())

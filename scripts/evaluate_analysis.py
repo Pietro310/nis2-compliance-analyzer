@@ -25,7 +25,11 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app.core.config import get_settings  # noqa: E402
 from app.core.database import get_session_factory  # noqa: E402
 from app.core.dependencies import get_embedding_provider, get_llm_provider, get_vector_store  # noqa: E402
-from app.services.analysis.evaluation import evaluate_assessment, evaluate_discovery  # noqa: E402
+from app.services.analysis.evaluation import (  # noqa: E402
+    evaluate_assessment,
+    evaluate_discovery,
+    evaluate_regression,
+)
 
 EVAL_DIR = ROOT / "backend" / "tests" / "evaluation"
 
@@ -52,12 +56,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--discovery", action="store_true")
     ap.add_argument("--assessment", action="store_true")
+    ap.add_argument("--regression", action="store_true", help="fallacious documents, full pipeline (≈1 min/requisito)")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--only", nargs="*", default=[], help="run only these case ids")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
-    if not (args.discovery or args.assessment or args.all):
-        ap.error("indicare --discovery, --assessment o --all")
+    if not (args.discovery or args.assessment or args.regression or args.all):
+        ap.error("indicare --discovery, --assessment, --regression o --all")
     settings = get_settings()
     embedder = get_embedding_provider()
     verbose = not args.quiet
@@ -79,6 +84,13 @@ def main() -> int:
                   f"casi con possibili dati inventati={a['invented_data_cases']}  correzioni del motore="
                   f"{a['engine_corrections']}  errori={a['errors']}  durata media={a['avg_duration_s']} s"
                   f"\n→ {_save('assessment', a)}")
+        if args.regression or args.all:
+            cases = _cases("regression_cases.toml", args.only)
+            print(f"\nRegressione documenti fallaci: {len(cases)} casi ({settings.llm_model}, copia del database)")
+            r = evaluate_regression(settings, get_llm_provider(), embedder, get_vector_store(), cases,
+                                    EVAL_DIR / "fallacious", verbose)
+            print(f"\ncontrolli superati {r['passed']}/{r['checks']} ({r['pass_rate']:.2f})  "
+                  f"violazioni di sicurezza={r['safety_violations']}\n→ {_save('regression', r)}")
     return 0
 
 

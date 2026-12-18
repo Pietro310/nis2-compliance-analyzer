@@ -88,7 +88,10 @@ export function AnalysisPage() {
         back={{ to: "/analyses", label: "Le mie analisi" }}
         title={a.title}
         subtitle={<>{[a.company_name, a.project_name].filter(Boolean).join(" · ")}
-          {(a.company_name || a.project_name) && " · "}{ENTITY_LABELS[a.entity_type]} · creata {formatDateTime(a.created_at)}</>}
+          {(a.company_name || a.project_name) && " · "}{ENTITY_LABELS[a.entity_type]} ·{" "}
+          {a.analysis_mode === "CORPUS_ANALYSIS" ? "tutta la documentazione" : "analisi di singoli documenti"}
+          {a.analysis_date && ` · data di analisi ${new Date(a.analysis_date).toLocaleDateString("it-IT")}`}
+          {" "}· creata {formatDateTime(a.created_at)}</>}
         help={<>Qui segui un'analisi dall'inizio alla fine. La barra dei passi mostra a che punto sei; il riquadro
           arancione ti dice cosa fare adesso. Più in basso trovi i risultati, i documenti analizzati e, chiusi, i
           dettagli tecnici.</>}

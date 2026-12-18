@@ -26,7 +26,30 @@ export function DocumentPanel({ item }: { item: AnalysisDocument }) {
         {item.declared_type && <span className="tag tag--human">indicato da te</span>}
         {!item.declared_type && c?.document_type && <span className="tag tag--ai">proposto dal sistema</span>}
       </p>
+      {c?.catalog && (
+        <p className="doc-type"><span className="muted">Documento del catalogo:</span>
+          <strong>{c.catalog.code} – {c.catalog.title}</strong>
+          <span className={`tag ${c.catalog.origin === "user" ? "tag--human" : "tag--ai"}`}>
+            {c.catalog.origin === "user" ? "indicato da te" : `proposto dal sistema, affidabilità ${c.catalog.confidence}`}</span>
+          <HelpTip>Il Catalogo documenti NIS2 è la mappa dei documenti che un'azienda dovrebbe avere. Sapere quale
+            documento stai analizzando permette di capire quali requisiti deve dimostrare lui e quali spettano ad altri
+            documenti.</HelpTip>
+        </p>
+      )}
+      {c && !c.catalog && item.classification_status === "done" && (
+        <p className="muted small">Non associato a un documento del Catalogo documenti NIS2.</p>)}
+      {c?.mismatch && <p className="notice notice--warning small"><strong>Incongruenza:</strong> {c.mismatch}</p>}
       {c?.rationale && <p className="muted small">{c.rationale}</p>}
+      {item.checks && item.checks.anomalies.length > 0 && (
+        <div className="notice notice--warning small">
+          <strong className="section-title">Controlli automatici su date e tabelle
+            <HelpTip>Il sistema controlla da solo, senza intelligenza artificiale, le date (impossibili, future, scadute
+              rispetto alla data dell'analisi), gli orari, le durate e le tabelle con valori non attribuibili. Queste
+              anomalie abbassano l'affidabilità dei risultati e impediscono un esito «Conforme» quando il requisito chiede
+              qualcosa di aggiornato.</HelpTip></strong>
+          <ul>{item.checks.anomalies.map((an, i) => <li key={i}>{an.message}{an.citation && <span className="muted"> ({an.citation})</span>}</li>)}</ul>
+        </div>
+      )}
       {c?.error && <p className="small">Non è stato possibile capire il tipo di documento: {c.error}</p>}
       {c?.topics && (
         <>

@@ -110,3 +110,36 @@ class BackgroundJob(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class CatalogDocument(Base):
+    """Company document expected by the NIS2 document catalog (internal document map, NOT a normative source).
+
+    Imported from the Knowledge Base source of type `document_catalog` (e.g. "Catalogo documenti NIS2"):
+    each row is a document an organisation is expected to have (POL-01, GOV-05, …) with the requirement
+    points it serves. Used to classify company documents and to decide which requirements a document is
+    responsible for; never cited as regulatory evidence.
+    """
+
+    __tablename__ = "catalog_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    code: Mapped[str] = mapped_column(String(20), unique=True, index=True)  # POL-01, GOV-05
+    category: Mapped[str | None] = mapped_column(String(120))
+    title: Mapped[str] = mapped_column(String(300))
+    doc_type: Mapped[str | None] = mapped_column(String(60))  # Elenco, Politica, Procedura, …
+    nature: Mapped[str | None] = mapped_column(String(30))  # Richiesto | Evidenza | Consigliato
+    applicability: Mapped[str | None] = mapped_column(String(200))
+    # Requirement ids in catalog format "GV.RR-02.1" (converted from "GV.RR-02/1").
+    requirements_essenziale: Mapped[list[str]] = mapped_column(JSON, default=list)
+    requirements_importante: Mapped[list[str]] = mapped_column(JSON, default=list)
+    board_approval: Mapped[bool | None] = mapped_column(Boolean)
+    review: Mapped[str | None] = mapped_column(Text)
+    minimum_content: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    source_document_id: Mapped[str] = mapped_column(String(64))
+    source_version: Mapped[str | None] = mapped_column(String(40))
+    imported_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    def requirements_for(self, entity_type: str) -> list[str]:
+        return self.requirements_essenziale if entity_type == "essenziale" else self.requirements_importante

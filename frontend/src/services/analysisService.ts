@@ -1,10 +1,11 @@
 import type {
-  AnalysisCreate, AnalysisDetail, AnalysisReadiness, AnalysisRequirement, AnalysisSummary, CompanyDocument, Finding, ReportInfo, AssessmentStatus,
+  AnalysisCreate, AnalysisDetail, AnalysisReadiness, AnalysisRequirement, AnalysisSummary, CompanyDocument, Finding, ReportInfo, AssessmentStatus, CatalogDocument,
 } from "../types/analysis";
 import type { AuditEvent } from "../types/knowledge";
 import { apiDelete, apiGet, apiPatch, apiPostForm, apiPostJson } from "./apiClient";
 
 export const analysisService = {
+  catalogDocuments: (signal?: AbortSignal) => apiGet<CatalogDocument[]>("/analyses/catalog-documents", signal),
   readiness: (signal?: AbortSignal) => apiGet<AnalysisReadiness>("/analyses/readiness", signal),
   upload: (file: File) => {
     const form = new FormData();

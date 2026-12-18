@@ -99,6 +99,13 @@ export function RequirementPage() {
             <div key={s.document_id + s.citation} className="small"><span className="mono">{s.document_id}</span> ({s.entity_type}) · {s.citation}</div>))}</dd>
           <dt>Applicabilità</dt><dd>{d.entity_types.join(", ")}</dd>
           {d.policy_domains.length > 0 && <><dt>Ambiti politiche</dt><dd>{d.policy_domains.join(", ")}</dd></>}
+          {d.catalog_documents && d.catalog_documents.length > 0 && <><dt>Documenti che lo dimostrano
+            <HelpTip>Secondo il Catalogo documenti NIS2 (mappa interna, non normativa), questi sono i documenti aziendali
+              in cui deve comparire l'evidenza di questo requisito.</HelpTip></dt>
+            <dd>{d.catalog_documents.map((c) => (
+              <div key={c.code} className="small"><span className="mono">{c.code}</span> – {c.title}
+                {c.doc_type && <span className="muted"> ({c.doc_type})</span>}
+                {c.entity_types.length === 1 && <span className="muted"> · solo {c.entity_types[0]}</span>}</div>))}</dd></>}
           <dt>Severità</dt>
           <dd>
             <select value={d.severity ?? ""} disabled={busy}

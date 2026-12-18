@@ -36,6 +36,8 @@ export interface RequirementSummary {
 }
 
 export interface RequirementDetail extends RequirementSummary {
+  catalog_documents?: { code: string; title: string; doc_type: string | null; board_approval: boolean | null;
+    review: string | null; entity_types: string[] }[];
   function_name: string | null;
   description: string;
   measure_description: string | null;

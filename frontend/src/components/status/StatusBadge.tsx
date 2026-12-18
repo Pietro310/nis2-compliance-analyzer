@@ -51,6 +51,13 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   el_PARTIAL: { label: "Parziale", tone: "warning" },
   el_MISSING: { label: "Mancante", tone: "danger" },
   review: { label: "Da rivedere", tone: "warning" },
+  rel_PRIMARIO: { label: "Documento principale", tone: "success" },
+  rel_SECONDARIO: { label: "Documento di supporto", tone: "info" },
+  rel_CORRELATO: { label: "Documento correlato", tone: "neutral" },
+  rel_FUORI_AMBITO: { label: "Riguarda un altro documento", tone: "neutral" },
+  conf_alta: { label: "Affidabilità alta", tone: "success" },
+  conf_media: { label: "Affidabilità media", tone: "warning" },
+  conf_bassa: { label: "Affidabilità bassa", tone: "danger" },
   rv_confirmed: { label: "Confermato da revisore", tone: "success" },
   rv_overridden: { label: "Modificato da revisore", tone: "info" },
   // classification

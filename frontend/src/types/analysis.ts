@@ -67,7 +67,42 @@ export interface Topic {
   location: { block_id: string; citation: string; section_path: string[] } | null;
 }
 
+export interface CatalogRef {
+  code: string;
+  title: string;
+  doc_type: string | null;
+  category?: string | null;
+  confidence?: "alta" | "media" | "bassa";
+  mentioned?: boolean;
+  origin?: "classifier" | "user";
+}
+
+export interface DocumentAnomaly { type: string; message: string; citation: string }
+
+export interface DocumentChecks {
+  analysis_date: string;
+  anomalies: DocumentAnomaly[];
+  declared_frequency: string | null;
+  review_overdue: boolean;
+  stale: boolean;
+}
+
+export interface CatalogDocument {
+  code: string;
+  title: string;
+  category: string | null;
+  doc_type: string | null;
+  nature: string | null;
+  board_approval: boolean | null;
+  review: string | null;
+  requirements_essenziale: string[];
+  requirements_importante: string[];
+}
+
 export interface Classification {
+  catalog?: CatalogRef | null;
+  catalog_proposed?: CatalogRef | null;
+  mismatch?: string | null;
   document_type?: CompanyDocumentType;
   confidence?: "alta" | "media" | "bassa";
   rationale?: string;
@@ -87,8 +122,11 @@ export interface AnalysisDocument {
   position: number;
   declared_type: string | null;
   effective_type: string | null;
+  declared_catalog_code: string | null;
+  catalog_code: string | null;
   classification_status: "pending" | "done" | "failed" | "skipped";
   classification: Classification | null;
+  checks: DocumentChecks | null;
 }
 
 export interface AnalysisSummaryData {
@@ -129,6 +167,8 @@ export interface AnalysisSummary {
 export interface AnalysisDetail extends AnalysisSummary {
   sectors: string[];
   notes: string | null;
+  analysis_mode: AnalysisMode;
+  analysis_date: string | null;
   error_code: string | null;
   cancel_requested: boolean;
   llm_model: string | null;
@@ -169,6 +209,8 @@ export interface AnalysisRequirement {
   reasons: string[];
   matches: RequirementMatch[];
   policy_domains: string[];
+  catalog_documents: { code: string; title: string; doc_type: string | null }[];
+  catalog_primary: boolean;
   catalog_changed: boolean;
 }
 
@@ -190,9 +232,10 @@ export interface AnalysisCreate {
   company_name?: string;
   project_name?: string;
   entity_type: EntityType;
+  analysis_mode?: AnalysisMode;
   sectors?: string[];
   notes?: string;
-  documents: { document_id: string; declared_type?: CompanyDocumentType }[];
+  documents: { document_id: string; declared_type?: CompanyDocumentType; catalog_code?: string }[];
 }
 
 export type AssessmentStatus = "CONFORME" | "PARZIALE" | "MANCANTE" | "NON_APPLICABILE" | "NON_DETERMINABILE";
@@ -209,11 +252,13 @@ export interface Evidence {
   quote: string;
   grounded: boolean;
   score: number | null;
+  evidence_kind?: "diretta" | "indiretta" | "dichiarazione" | null;
+  ambiguous?: boolean;
 }
 
 export interface FindingElement {
   name: string;
-  status: "FOUND" | "PARTIAL" | "MISSING";
+  status: "FOUND" | "PARTIAL" | "MISSING" | "UNDETERMINED";
   evidence_refs: string[];
   note: string;
   catalog_element_id: string | null;
@@ -221,6 +266,10 @@ export interface FindingElement {
   cited: boolean;
   in_scope?: boolean;
   requirement_quote?: string | null;
+  evidence_object?: string | null;
+  object_match?: boolean;
+  evidence_kinds?: string[];
+  ambiguous_only?: boolean;
 }
 
 export interface Finding {
@@ -237,6 +286,10 @@ export interface Finding {
   llm_status: AssessmentStatus | null;
   confidence: number | null;
   llm_confidence: number | null;
+  confidence_label: "alta" | "media" | "bassa" | null;
+  relation: Relation | null;
+  recommendations: string[];
+  checks: FindingChecks;
   engine: EngineDecision | null;
   summary: string | null;
   reason: string | null;
@@ -285,4 +338,22 @@ export interface EngineDecision {
   rules: string[];
   confidence_caps: string[];
   elements: { name: string; catalog_element_id: string | null; model_status: string | null; coverage: string }[];
+}
+
+export type AnalysisMode = "DOCUMENT_ANALYSIS" | "CORPUS_ANALYSIS";
+export type Relation = "PRIMARIO" | "SECONDARIO" | "CORRELATO" | "FUORI_AMBITO";
+
+export interface FindingChecks {
+  relation_reason?: string;
+  llm_relation?: Relation;
+  expected_documents?: { code: string; title: string; doc_type: string | null }[];
+  catalog_listed?: boolean;
+  mode?: AnalysisMode;
+  analysis_date?: string | null;
+  cause?: string | null;
+  approval?: { required: boolean; act: string; approver: string | null; competent: boolean | null;
+    date: string | null; coverage: string; reason: string } | null;
+  temporal?: { requirement_temporal: boolean; problem: boolean; reasons: string[] };
+  ambiguous_evidence?: boolean;
+  limitations?: { ref: string; citation: string; text: string }[];
 }

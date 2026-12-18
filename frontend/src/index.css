@@ -366,3 +366,4 @@ p.notice { margin: 0 0 12px; }
 .section-head { margin-top: 6px; }
 .empty-state { text-align: center; padding: 36px 16px; border: 2px dashed var(--border); border-radius: var(--radius); background: var(--surface); }
 .empty-state p { margin: 0 0 14px; color: var(--muted); font-size: 1.05rem; }
+.checks { margin: 10px 0; padding: 10px 12px; background: var(--bg); border-radius: var(--radius); }

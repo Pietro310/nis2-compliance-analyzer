@@ -29,7 +29,7 @@ def ref_with(messages, needle: str, prefix: str = "E") -> str | None:
 
 
 def assessment(status="PARZIALE", *, company=None, regulatory=None, elements=None, suggested=None, confidence=0.8,
-               review=False):
+               review=False, relation="SECONDARIO", approval=None, recommendations=()):
     """Scripted LLM answer: callables of the prompt messages so that references match what was shown."""
 
     def answer(messages):
@@ -37,6 +37,9 @@ def assessment(status="PARZIALE", *, company=None, regulatory=None, elements=Non
         s = next((r for r in blocks(messages) if r.startswith("S")), "S1")
         s_text = blocks(messages).get(s, "")
         return json.dumps({
+            "relation": relation, "relation_reason": "Il documento tratta i ruoli.",
+            "approval": approval or {"required": False},
+            "recommendations": list(recommendations),
             "company_evidence": company(e) if company else [{"ref": e, "quote": GROUNDED_QUOTE}],
             "elements": elements(e) if elements else [
                 {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": "",
@@ -226,3 +229,85 @@ def test_every_finding_shows_a_regulatory_source(aclient):
     assert src["quote"] == f["requirement_text"] and "GV.RR-02" in src["citation"]
     assert [i["type"] for i in f["validation_issues"]] == ["regulatory_source_added"]
     assert "output_issues" not in f["engine"]["confidence_caps"]  # not treated as a model error
+
+
+def test_hybrid_evidence_search_keeps_table_rows_with_the_requirement_words():
+    import numpy as np
+
+    from app.services.analysis.assessment import CompanyCorpus, keyword_scores
+
+    texts = ["Il documento descrive lo scopo dell'inventario.",  # semantically close, no specific words
+             "ID: SYS-004 | Servizio: Microsoft 365 | Ubicazione: Cloud UE | Gestito dal fornitore",
+             "Criteri generali di rilevanza."]
+    assert keyword_scores("servizi erogati dai fornitori, ivi inclusi i servizi cloud", texts)[1] > 0
+    matrix = np.asarray([[1.0, 0.0], [0.0, 1.0], [0.9, 0.1]], dtype=np.float32)
+    corpus = CompanyCorpus(chunk_ids=["a", "b", "c"], document_ids=["d"] * 3, filenames=["f"] * 3,
+                           citations=["c1", "c2", "c3"], texts=texts, tokens=[10, 10, 10], matrix=matrix)
+    only_semantic = [c.chunk_id for c in corpus.top([1.0, 0.0], k=2, max_tokens=100)]
+    assert only_semantic == ["a", "c"]  # the table row is lost by the semantic channel alone
+    hybrid = [c.chunk_id for c in corpus.top([1.0, 0.0], k=2, max_tokens=100,
+                                             query_text="servizi erogati dai fornitori, inclusi i servizi cloud")]
+    assert "b" in hybrid
+
+
+def test_unreferenced_element_gets_the_citations_no_other_element_uses(aclient):
+    a = prepare(aclient)
+    select_only(aclient, a, {"GV.RR-02.2"})
+    aclient.llm.answers = [assessment("PARZIALE", elements=lambda e: [
+        {"name": "Riesame dei ruoli", "status": "PARTIAL", "evidence_refs": [], "note": "",
+         "requirement_quote": "I ruoli sono riesaminati almeno ogni due anni"}])]
+    _, findings = run(aclient, a)
+    f = findings[0]
+    el = f["elements"][0]
+    assert el["supported"] and el["evidence_refs"]  # attributed from the verified citation
+    assert f["status"] == "PARZIALE"
+    assert any(i["type"] == "element_refs_recovered" for i in f["validation_issues"])
+
+
+def test_key_overlap_arbiter():
+    from app.services.analysis.assessment import key_overlap
+
+    ratio, hits = key_overlap("i ruoli e le responsabilità sono riesaminati almeno ogni due anni",
+                              ["Il Responsabile IT effettua una revisione generale dell'inventario ogni anno."])
+    assert ratio is not None and ratio < 0.34  # another object: confirmed mismatch
+    ratio, hits = key_overlap("backup dei dati e delle configurazioni",
+                              ["I backup dei dati e delle configurazioni sono eseguiti ogni notte."])
+    assert ratio == 1.0 and {"backup", "config"} <= hits
+
+
+def test_missing_element_with_a_pertinent_cited_evidence_becomes_partial(aclient):
+    a = prepare(aclient)
+    select_only(aclient, a, {"GV.RR-02.2"})
+    aclient.llm.answers = [assessment("MANCANTE", elements=lambda e: [
+        {"name": "Riesame dei ruoli", "status": "MISSING", "evidence_refs": [], "note": "",
+         "requirement_quote": "I ruoli sono riesaminati almeno ogni due anni"}])]
+    _, findings = run(aclient, a)
+    f = findings[0]
+    assert f["elements"][0]["status"] == "PARTIAL" and f["elements"][0]["model_status"] == "MISSING"
+    assert f["status"] == "PARZIALE"  # the cited sentence treats the obligation: never declared absent
+    assert any(i["type"] == "missing_element_with_pertinent_evidence" for i in f["validation_issues"])
+
+
+def test_unconfirmed_object_mismatch_does_not_remove_the_evidence(aclient):
+    a = prepare(aclient)
+    select_only(aclient, a, {"GV.RR-02.2"})
+    aclient.llm.answers = [assessment("CONFORME", elements=lambda e: [
+        {"name": "Riesame dei ruoli", "status": "FOUND", "evidence_refs": [e], "note": "", "object_match": False,
+         "evidence_object": "altro", "requirement_quote": "I ruoli sono riesaminati almeno ogni due anni"}])]
+    _, findings = run(aclient, a)
+    f = findings[0]
+    assert f["elements"][0]["mismatch_confirmed"] is False
+    assert f["engine"]["coverage"] == {"COVERED": 1}
+    assert any(i["type"] == "object_mismatch_not_confirmed" for i in f["validation_issues"])
+
+
+def test_scope_limitations_are_detected_in_the_evidence():
+    from app.services.analysis.assessment import EvidenceChunk, requirement_is_about_completeness, scope_limitations
+
+    chunk = EvidenceChunk("E1", "c", "d", "f.md", "§1", "Sono elencati i sistemi. Altri sistemi possono essere resi "
+                          "accessibili su richiesta, senza ulteriore registrazione.", 1.0)
+    found = scope_limitations([chunk])
+    assert len(found) == 1 and "senza ulteriore registrazione" in found[0]["text"] and found[0]["ref"] == "E1"
+    assert not scope_limitations([EvidenceChunk("E1", "c", "d", "f", "§1", "I backup sono eseguiti ogni notte.", 1)])
+    assert requirement_is_about_completeness("È mantenuto un elenco aggiornato dei sistemi")
+    assert not requirement_is_about_completeness("I permessi sono assegnati secondo il minimo privilegio")

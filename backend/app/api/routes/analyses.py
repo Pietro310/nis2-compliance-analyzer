@@ -14,6 +14,7 @@ from app.schemas.analysis import (
     AnalysisReadiness,
     AnalysisRequirementOut,
     AnalysisSummary,
+    CatalogDocumentOut,
     DocumentOut,
     FindingOut,
     FindingReview,
@@ -47,6 +48,12 @@ def delete_document(service: Service, document_id: str) -> Response:
     """Remove an upload that has not been attached to an analysis."""
     service.delete_document(document_id)
     return Response(status_code=204)
+
+
+@router.get("/catalog-documents", response_model=list[CatalogDocumentOut])
+def catalog_documents(service: Service) -> list[CatalogDocumentOut]:
+    """Documents of the NIS2 document catalog (internal document map), to state what a company document is."""
+    return service.catalog_documents()
 
 
 @router.get("/readiness", response_model=AnalysisReadiness)

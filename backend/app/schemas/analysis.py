@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -41,6 +41,7 @@ class DocumentOut(BaseModel):
 class AnalysisDocumentIn(BaseModel):
     document_id: str
     declared_type: CompanyDocumentType | None = None  # "tipologia documento, se conosciuta"
+    catalog_code: str | None = Field(default=None, max_length=20)  # document of the NIS2 document catalog
 
 
 class AnalysisCreate(BaseModel):
@@ -48,6 +49,8 @@ class AnalysisCreate(BaseModel):
     company_name: str | None = Field(default=None, max_length=200)
     project_name: str | None = Field(default=None, max_length=200)
     entity_type: EntityType  # applicability profile
+    # DOCUMENT_ANALYSIS: one or a few documents; CORPUS_ANALYSIS: the whole documentation set.
+    analysis_mode: Literal["DOCUMENT_ANALYSIS", "CORPUS_ANALYSIS"] = "DOCUMENT_ANALYSIS"
     sectors: list[str] = Field(default_factory=list, max_length=20)
     notes: str | None = Field(default=None, max_length=2000)
     documents: list[AnalysisDocumentIn] = Field(min_length=1, max_length=MAX_DOCUMENTS_PER_ANALYSIS)
@@ -70,8 +73,11 @@ class AnalysisDocumentOut(BaseModel):
     position: int
     declared_type: str | None
     effective_type: str | None
+    declared_catalog_code: str | None
+    catalog_code: str | None
     classification_status: str
     classification: dict[str, Any] | None
+    checks: dict[str, Any] | None  # temporal / structural checks at the analysis date
 
 
 class AnalysisRequirementOut(BaseModel):
@@ -89,6 +95,8 @@ class AnalysisRequirementOut(BaseModel):
     reasons: list[str]
     matches: list[dict[str, Any]]
     policy_domains: list[str]
+    catalog_documents: list[dict[str, Any]]
+    catalog_primary: bool
     # The catalog text changed (or the requirement was removed/deactivated) since discovery.
     catalog_changed: bool
 
@@ -113,6 +121,8 @@ class AnalysisSummary(BaseModel):
 class AnalysisDetail(AnalysisSummary):
     sectors: list[str]
     notes: str | None
+    analysis_mode: str
+    analysis_date: date | None
     error_code: str | None
     cancel_requested: bool
     llm_model: str | None
@@ -167,6 +177,8 @@ class EvidenceOut(BaseModel):
     quote: str
     grounded: bool
     score: float | None
+    evidence_kind: str | None = None
+    ambiguous: bool = False
 
 
 class FindingOut(BaseModel):
@@ -183,6 +195,10 @@ class FindingOut(BaseModel):
     llm_status: str | None
     confidence: float | None  # operational confidence after the Requirements Engine caps
     llm_confidence: float | None
+    confidence_label: str | None
+    relation: str | None  # PRIMARIO | SECONDARIO | CORRELATO | FUORI_AMBITO
+    recommendations: list[str]
+    checks: dict[str, Any]
     engine: dict[str, Any] | None  # Requirements Engine decision (rules, coverage, caps)
     summary: str | None
     reason: str | None
@@ -237,3 +253,17 @@ class ReportOut(BaseModel):
     html_url: str
     csv_url: str
     content: dict[str, Any] | None = None
+
+
+class CatalogDocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    title: str
+    category: str | None
+    doc_type: str | None
+    nature: str | None
+    board_approval: bool | None
+    review: str | None
+    requirements_essenziale: list[str]
+    requirements_importante: list[str]

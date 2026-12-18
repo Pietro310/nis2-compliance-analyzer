@@ -24,6 +24,8 @@ function EvidenceItem({ e }: { e: Evidence }) {
   return (
     <li className="element">
       <span className="tag tag--id">{e.ref}</span>
+      {e.evidence_kind && e.evidence_kind !== "diretta" && <span className="tag">{e.evidence_kind}</span>}
+      {e.ambiguous && <span className="tag tag--warn">tabella ambigua</span>}
       <blockquote className="quote">«{e.quote}»</blockquote>
       <div className="muted small">
         {e.kind === "regulatory"
@@ -126,6 +128,46 @@ function ReviewBox({ f, analysisId, editable, onChange }: {
   );
 }
 
+const RELATION_HELP: Record<string, string> = {
+  PRIMARIO: "Il catalogo prevede proprio questo documento per dimostrare il requisito.",
+  SECONDARIO: "Il documento contribuisce a dimostrare il requisito, ma non è il documento principale previsto.",
+  CORRELATO: "Il documento contiene informazioni utili ma da solo non può dimostrare il requisito (è un input).",
+  FUORI_AMBITO: "Il requisito riguarda un altro documento o processo: va verificato lì.",
+};
+const ACT_LABELS: Record<string, string> = {
+  presa_d_atto: "presa d'atto", presa_visione: "presa visione", accettazione_rischio: "accettazione del rischio",
+};
+
+function ChecksBlock({ f }: { f: Finding }) {
+  const c = f.checks ?? {};
+  const docs = c.expected_documents ?? [];
+  return (
+    <dl className="props checks">
+      {f.relation && <><dt>Relazione col documento</dt>
+        <dd><StatusBadge status={`rel_${f.relation}`} /> <span className="small">{RELATION_HELP[f.relation]}</span>
+          {c.relation_reason && <div className="muted small">{c.relation_reason}</div>}</dd></>}
+      {c.cause && <><dt>Perché non determinabile</dt><dd>{c.cause}</dd></>}
+      {docs.length > 0 && <><dt>Documenti previsti dal catalogo</dt>
+        <dd>{docs.map((d) => <div key={d.code}><span className="mono">{d.code}</span> – {d.title}</div>)}</dd></>}
+      {c.temporal?.requirement_temporal && <><dt>Validità nel tempo</dt>
+        <dd>{c.temporal.problem ? <span className="badge badge--warning">Non dimostrata</span>
+          : <span className="badge badge--success">Nessuna anomalia</span>}
+          {c.temporal.reasons.length > 0 && <span className="small"> {c.temporal.reasons.join("; ")}</span>}
+          <span className="muted small"> (alla data di analisi {c.analysis_date ? new Date(c.analysis_date).toLocaleDateString("it-IT") : "—"})</span></dd></>}
+      {c.approval?.required && <><dt>Approvazione</dt>
+        <dd><StatusBadge status={c.approval.coverage === "COVERED" ? "el_FOUND" : c.approval.coverage === "UNDETERMINED" ? "NON_DETERMINABILE" : "el_MISSING"} />
+          {" "}<span className="small">atto documentato: {ACT_LABELS[c.approval.act] ?? c.approval.act.replace(/_/g, " ")}
+          {c.approval.approver && ` · da ${c.approval.approver}`} — {c.approval.reason}</span></dd></>}
+      {c.limitations && c.limitations.length > 0 && <><dt>Limitazioni dichiarate
+        <HelpTip>Frasi con cui il documento stesso esclude qualcosa o ammette eccezioni (es. «senza ulteriore
+          registrazione»). Se il requisito chiede un elenco o un inventario completo, il documento non può essere
+          considerato conforme.</HelpTip></dt>
+        <dd>{c.limitations.map((l, i) => <div key={i} className="small">«{l.text}» <span className="muted">({l.citation})</span></div>)}</dd></>}
+      {f.confidence_label && <><dt>Affidabilità</dt><dd><StatusBadge status={`conf_${f.confidence_label}`} /></dd></>}
+    </dl>
+  );
+}
+
 function FindingDetail({ f, analysisId, editable, onChange }: {
   f: Finding; analysisId: string; editable: boolean; onChange: (f: Finding) => void;
 }) {
@@ -138,6 +180,7 @@ function FindingDetail({ f, analysisId, editable, onChange }: {
   return (
     <div className="finding">
       <EngineBlock f={f} />
+      <ChecksBlock f={f} />
       <p><strong>{f.summary}</strong></p>
       <p>{f.reason}</p>
       {f.needs_human_review && f.review_status === "pending" && (
@@ -166,12 +209,18 @@ function FindingDetail({ f, analysisId, editable, onChange }: {
           <tr key={el.name}>
             <td>{el.name}{el.in_scope === false && <span className="tag tag--warn"
               title="Non deriva dal testo del requisito: escluso dalla verifica del Requirements Engine">fuori ambito</span>}</td>
-            <td><StatusBadge status={`el_${el.status}`} />{el.status !== "MISSING" && !el.supported && <span className="tag tag--warn">senza evidenza</span>}</td>
+            <td><StatusBadge status={el.status === "UNDETERMINED" ? "NON_DETERMINABILE" : `el_${el.status}`} />
+              {["FOUND", "PARTIAL"].includes(el.status) && !el.supported && <span className="tag tag--warn">senza evidenza</span>}
+              {el.object_match === false && <span className="tag tag--warn" title={`L'evidenza riguarda: ${el.evidence_object ?? "?"}`}>oggetto diverso</span>}
+              {el.evidence_kinds && el.evidence_kinds.length > 0 && el.evidence_kinds.every((k) => k === "dichiarazione") && <span className="tag">solo dichiarazione</span>}</td>
             <td className="mono small">{el.evidence_refs.join(", ") || "—"}</td>
             <td className="small">{el.note || "—"}</td>
           </tr>))}</tbody>
       </table>
       {f.corrective_actions.length > 0 && (<><h4>Cosa fare</h4><ul>{f.corrective_actions.map((x) => <li key={x}>{x}</li>)}</ul></>)}
+      {f.recommendations && f.recommendations.length > 0 && (<><h4 className="section-title">Suggerimenti (non obbligatori)
+        <HelpTip>Buone pratiche o soluzioni tecniche che possono aiutare, ma che la norma non impone esplicitamente.</HelpTip></h4>
+        <ul>{f.recommendations.map((x) => <li key={x}>{x}</li>)}</ul></>)}
       {f.suggested_text && (
         <><h4 className="section-title">Testo da aggiungere al documento <HelpTip>Una proposta di paragrafo da inserire nel
           tuo documento per colmare la lacuna. Le parti tra [PARENTESI QUADRE] vanno completate da voi: il sistema non
@@ -237,7 +286,9 @@ export function FindingsList({ findings, analysisId, editable, onChange }: {
                   {f.engine?.status_changed && <span className="tag tag--warn" title={f.engine.rules.join("; ")}>corretto (modello: {f.llm_status})</span>}
                   {f.review_status !== "pending" ? <StatusBadge status={`rv_${f.review_status}`} title={f.review_note ?? ""} />
                     : f.needs_human_review && <StatusBadge status="review" title={f.review_reasons.join("; ")} />}
-                  {f.confidence != null && <div className="muted small">confidenza {f.confidence.toFixed(2)}</div>}</td>
+                  {f.relation && f.relation !== "PRIMARIO" && <div><StatusBadge status={`rel_${f.relation}`} /></div>}
+                  {f.confidence_label ? <div className="muted small">affidabilità {f.confidence_label}</div>
+                    : f.confidence != null && <div className="muted small">confidenza {f.confidence.toFixed(2)}</div>}</td>
                 <td className="small">{f.missing_elements.join("; ") || "—"}</td>
                 <td className="small">{f.corrective_actions[0] ?? "—"}{f.corrective_actions.length > 1 && ` (+${f.corrective_actions.length - 1})`}</td>
               </tr>

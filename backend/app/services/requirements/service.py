@@ -33,6 +33,11 @@ from app.services.jobs import JobRunner
 from app.services.knowledge.storage import FileStorage
 from app.services.llm.base import LLMProvider
 from app.services.requirements.catalog import ANNEX_TYPES, DATASET_TYPE, CatalogBuilder
+from app.services.requirements.document_catalog import (
+    documents_for_requirement,
+    import_document_catalog,
+    normalize_requirement_code,
+)
 from app.services.requirements.elements import ElementProposer, is_grounded
 
 logger = logging.getLogger(__name__)
@@ -81,7 +86,7 @@ class RequirementsService:
         if entity_type:
             rows = [r for r in rows if entity_type in r.entity_types]
         if q:
-            needle = q.casefold()
+            needle = normalize_requirement_code(q.strip()).casefold()  # "GV.RR-02/1" == "GV.RR-02.1"
             rows = [r for r in rows if needle in f"{r.requirement_id} {r.title} {r.description} "
                                                  f"{r.category_name or ''}".casefold()]
         rows.sort(key=lambda r: (r.kind != "security_measure", r.measure_code, r.point or 0, r.variant))
@@ -118,7 +123,9 @@ class RequirementsService:
     # ================================================================= commands
     def import_catalog(self) -> CatalogImportOut:
         report = CatalogBuilder(self.session, self.storage).run()
-        return CatalogImportOut(**report.__dict__)
+        docs = import_document_catalog(self.session, self.storage)
+        self.session.commit()
+        return CatalogImportOut(**report.__dict__, document_catalog=docs.__dict__)
 
     def update(self, row_id: str, patch: RequirementUpdate) -> RequirementDetail:
         req = self._require(row_id)
@@ -274,6 +281,12 @@ class RequirementsService:
             mandatory_elements=_elements_out(r.mandatory_elements, r.description),
             expected_evidence=_elements_out(r.expected_evidence, r.description),
             elements_proposal=r.elements_proposal, validated_by=r.validated_by, validated_at=r.validated_at,
-            validation_note=r.validation_note, status_note=r.status_note, created_at=r.created_at,
+            validation_note=r.validation_note, status_note=r.status_note,
+            catalog_documents=[{"code": c.code, "title": c.title, "doc_type": c.doc_type,
+                                "board_approval": c.board_approval, "review": c.review,
+                                "entity_types": [e for e in ("essenziale", "importante")
+                                                 if r.requirement_id in c.requirements_for(e)]}
+                               for c in documents_for_requirement(self.session, r.requirement_id)],
+            created_at=r.created_at,
             updated_at=r.updated_at,
         )

@@ -19,7 +19,7 @@ from app.models.analysis import Analysis, AnalysisDocument, CompanyDocument, Rep
 from app.models.audit import AuditEvent
 from app.models.enums import AnalysisStatus, AuditEventType, EntityType
 from app.models.knowledge import utcnow
-from app.models.requirements import Requirement
+from app.models.requirements import CatalogDocument, Requirement
 from app.models.retrieval import RetrievalTrace
 from app.schemas.analysis import (
     MAX_DOCUMENTS_PER_ANALYSIS,
@@ -29,6 +29,7 @@ from app.schemas.analysis import (
     AnalysisReadiness,
     AnalysisRequirementOut,
     AnalysisSummary,
+    CatalogDocumentOut,
     DocumentOut,
     EvidenceOut,
     FindingOut,
@@ -88,6 +89,10 @@ class AnalysisService:
         self.session.commit()
 
     # ================================================================ analyses
+    def catalog_documents(self) -> list[CatalogDocumentOut]:
+        return [CatalogDocumentOut.model_validate(c) for c in
+                self.session.scalars(select(CatalogDocument).order_by(CatalogDocument.code))]
+
     def readiness(self) -> AnalysisReadiness:
         usable, fingerprint = kb_readiness(self.session)
         rows = list(self.session.scalars(select(Requirement.entity_types).where(Requirement.active.is_(True))))
@@ -124,6 +129,7 @@ class AnalysisService:
         analysis = Analysis(
             title=title[:200], company_name=body.company_name, project_name=body.project_name,
             entity_type=body.entity_type.value, sectors=body.sectors, notes=body.notes,
+            analysis_mode=body.analysis_mode,
             declared_document_type=next((d.declared_type.value for d in body.documents if d.declared_type), None),
             status=AnalysisStatus.QUEUED.value, progress_message="In coda.",
             catalog_info=self._catalog_info(body.entity_type.value),
@@ -131,8 +137,12 @@ class AnalysisService:
         self.session.add(analysis)
         self.session.flush()
         for pos, (item, doc) in enumerate(zip(body.documents, docs, strict=True)):
+            code = (item.catalog_code or "").strip().upper() or None
+            if code and self.session.scalar(select(CatalogDocument.id).where(CatalogDocument.code == code)) is None:
+                raise NotFoundError(f"Documento {code} non presente nel catalogo documenti.")
             self.session.add(AnalysisDocument(analysis_id=analysis.id, document_id=doc.id, position=pos,
-                                              declared_type=item.declared_type.value if item.declared_type else None))
+                                              declared_type=item.declared_type.value if item.declared_type else None,
+                                              declared_catalog_code=code))
         record_event(self.session, AuditEventType.ANALYSIS_CREATED, entity_type="analysis", entity_id=analysis.id,
                      details={"title": analysis.title, "entity_type": analysis.entity_type,
                               "documents": [{"id": d.id, "filename": d.filename, "checksum_sha256": d.checksum_sha256}
@@ -151,7 +161,8 @@ class AnalysisService:
     def get(self, analysis_id: str) -> AnalysisDetail:
         a = self._require(analysis_id)
         return AnalysisDetail(
-            **self._summary(a).model_dump(), sectors=a.sectors, notes=a.notes, error_code=a.error_code,
+            **self._summary(a).model_dump(), sectors=a.sectors, notes=a.notes, analysis_mode=a.analysis_mode,
+            analysis_date=a.analysis_date, error_code=a.error_code,
             cancel_requested=a.cancel_requested, llm_model=a.llm_model, embedding_model=a.embedding_model,
             kb_fingerprint=a.kb_fingerprint, catalog_info=a.catalog_info, prompts=a.prompts,
             parameters=a.parameters, step_durations_ms=a.step_durations_ms, started_at=a.started_at,
@@ -159,8 +170,10 @@ class AnalysisService:
             can_run_requirements=self._selection_open(a) and any(r.selected for r in a.requirements),
             documents=[AnalysisDocumentOut(document=self._document_out(link.document), position=link.position,
                                            declared_type=link.declared_type, effective_type=link.effective_type,
+                                           declared_catalog_code=link.declared_catalog_code,
+                                           catalog_code=link.catalog_code,
                                            classification_status=link.classification_status,
-                                           classification=link.classification)
+                                           classification=link.classification, checks=link.checks)
                        for link in a.documents],
         )
 
@@ -177,6 +190,7 @@ class AnalysisService:
                 title=r.title, rank=r.rank, score=r.score, domain_match=r.domain_match, candidate=r.candidate,
                 selected=r.selected, selection_origin=r.selection_origin, reasons=r.reasons, matches=r.matches,
                 policy_domains=cat.policy_domains if cat else [],
+                catalog_documents=r.catalog_documents or [], catalog_primary=r.catalog_primary,
                 catalog_changed=cat is None or not cat.active or cat.source_text_sha256 != r.requirement_text_sha256,
             ))
         return out
@@ -233,7 +247,8 @@ class AnalysisService:
                 id=f.id, position=f.position, requirement_pk=f.requirement_pk, requirement_id=f.requirement_id,
                 variant=f.variant, title=f.title, requirement_text=f.requirement_text,
                 elements_source=f.elements_source, outcome=f.outcome, status=f.status, llm_status=f.llm_status,
-                confidence=f.confidence, llm_confidence=f.llm_confidence, engine=f.engine,
+                confidence=f.confidence, llm_confidence=f.llm_confidence, confidence_label=f.confidence_label,
+                relation=f.relation, recommendations=f.recommendations or [], checks=f.checks or {}, engine=f.engine,
                 summary=f.summary, reason=f.reason, elements=f.elements,
                 covered_elements=[e["name"] for e in f.elements if e["status"] == "FOUND"],
                 missing_elements=[e["name"] for e in f.elements if e["status"] != "FOUND"],

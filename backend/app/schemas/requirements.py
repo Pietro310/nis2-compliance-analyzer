@@ -68,6 +68,7 @@ class RequirementDetail(RequirementSummary):
     validated_at: datetime | None
     validation_note: str | None
     status_note: str | None
+    catalog_documents: list[dict[str, Any]] = []  # documents of the NIS2 document catalog serving it
     created_at: datetime
     updated_at: datetime
 
@@ -102,6 +103,7 @@ class CatalogImportOut(BaseModel):
     needs_revalidation: int
     warnings: list[str]
     sources: list[dict[str, str]]
+    document_catalog: dict[str, Any] = {}  # import of the internal document map (catalog_documents)
 
 
 class CatalogStats(BaseModel):

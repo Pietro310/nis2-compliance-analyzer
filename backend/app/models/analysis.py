@@ -16,10 +16,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, UTCDateTime
@@ -103,6 +103,11 @@ class Analysis(Base):
     sectors: Mapped[list[str]] = mapped_column(JSON, default=list)
     declared_document_type: Mapped[str | None] = mapped_column(String(40))
     notes: Mapped[str | None] = mapped_column(Text)
+    # DOCUMENT_ANALYSIS (default): what the given document(s) can prove; absence of evidence that belongs
+    # to other documents is never "MANCANTE". CORPUS_ANALYSIS: the whole documentation set is uploaded.
+    analysis_mode: Mapped[str] = mapped_column(String(20), default="DOCUMENT_ANALYSIS",
+                                               server_default="DOCUMENT_ANALYSIS")
+    analysis_date: Mapped[date | None] = mapped_column(Date)  # reference date for temporal validity
 
     status: Mapped[str] = mapped_column(String(20), default=AnalysisStatus.QUEUED.value, index=True)
     stage: Mapped[str | None] = mapped_column(String(40))  # fine-grained step inside the status
@@ -152,6 +157,9 @@ class AnalysisDocument(Base):
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), unique=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     declared_type: Mapped[str | None] = mapped_column(String(40))
+    declared_catalog_code: Mapped[str | None] = mapped_column(String(20))  # catalog document stated by the user
+    # Deterministic checks at the analysis date: dates by role, anomalies, ambiguous tables (temporal.py).
+    checks: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # Classifier output: {document_type, confidence, rationale, topics:[{domain, quote, citation}],
     # rejected_topics, prompt, llm}. None until classified.
     classification: Mapped[dict[str, Any] | None] = mapped_column(JSON)
@@ -162,8 +170,14 @@ class AnalysisDocument(Base):
 
     @property
     def effective_type(self) -> str | None:
-        """The type declared by the user prevails over the proposed one."""
-        return self.declared_type or (self.classification or {}).get("document_type")
+        """Declared type, else the catalog type of the declared/proposed catalog document, else the proposed type."""
+        cls = self.classification or {}
+        return self.declared_type or (cls.get("catalog") or {}).get("doc_type") or cls.get("document_type")
+
+    @property
+    def catalog_code(self) -> str | None:
+        """Catalog document code: declared by the user, else proposed by the classifier."""
+        return self.declared_catalog_code or ((self.classification or {}).get("catalog") or {}).get("code")
 
 
 class AnalysisRequirement(Base):
@@ -186,6 +200,9 @@ class AnalysisRequirement(Base):
     selection_origin: Mapped[str] = mapped_column(String(10), default="auto")  # auto | human
     reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
     matches: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # best document passages
+    # Document map: catalog documents expected for this requirement, and whether an analysed document is one.
+    catalog_documents: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    catalog_primary: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     analysis: Mapped[Analysis] = relationship(back_populates="requirements")
@@ -220,6 +237,12 @@ class Finding(Base):
     llm_status: Mapped[str | None] = mapped_column(String(20))
     confidence: Mapped[float | None] = mapped_column(Float)  # operational confidence after the engine caps
     llm_confidence: Mapped[float | None] = mapped_column(Float)
+    confidence_label: Mapped[str | None] = mapped_column(String(10))  # alta | media | bassa
+    # Relation of the document(s) with the requirement: PRIMARIO | SECONDARIO | CORRELATO | FUORI_AMBITO
+    relation: Mapped[str | None] = mapped_column(String(20), index=True)
+    recommendations: Mapped[list[str]] = mapped_column(JSON, default=list)  # implementation hints, not obligations
+    # Checks behind the verdict: temporal, approval/authority, evidence kinds, anomalies, expected documents.
+    checks: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # Requirements Engine decision: version, engine/final status, coverage, rules applied, caps, elements.
     engine: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     summary: Mapped[str | None] = mapped_column(Text)
@@ -280,6 +303,8 @@ class Evidence(Base):
     quote: Mapped[str] = mapped_column(Text)
     grounded: Mapped[bool] = mapped_column(Boolean)
     score: Mapped[float | None] = mapped_column(Float)
+    evidence_kind: Mapped[str | None] = mapped_column(String(15))  # diretta | indiretta | dichiarazione
+    ambiguous: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # from an ambiguous table
 
     finding: Mapped[Finding] = relationship(back_populates="evidences")
 

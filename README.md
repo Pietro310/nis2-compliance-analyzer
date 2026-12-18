@@ -427,7 +427,7 @@ QUEUED → RETRIEVING (fonti KB + evidenze) → ANALYZING (Qwen) → … → ANA
    profilo di applicabilità; trace salvata e collegata all'analisi (`/debug/rag`).
 2. **Evidenze aziendali**: i passaggi dei documenti più simili al requisito (`ANALYSIS_EVIDENCE_TOP_K`, budget
    `ANALYSIS_EVIDENCE_MAX_TOKENS`).
-3. **Valutazione** con il prompt `requirement_analysis` (v1.2.0): stato CONFORME / PARZIALE / MANCANTE / NON_APPLICABILE /
+3. **Valutazione** con il prompt `requirement_analysis` (v2.2.0): stato CONFORME / PARZIALE / MANCANTE / NON_APPLICABILE /
    NON_DETERMINABILE, elementi FOUND / PARTIAL / MISSING (quelli del catalogo se presenti), citazioni, motivazione,
    azioni correttive, testo suggerito con segnaposto `[… DA DEFINIRE]`, confidenza operativa. Output validato con Pydantic
    (un solo tentativo di correzione, poi il requisito è registrato come non riuscito e l'analisi prosegue).
@@ -499,6 +499,52 @@ report (`backend/app/services/analysis/report.py`, deterministico: nessun testo 
   effettuate, in corso, completate, esiti da rivedere e ultimi report (§32).
 - Citazioni (§35): le fonti normative aprono la fonte nella Knowledge Base; le evidenze aziendali riportano documento e
   posizione (il modello dati conserva `chunk_id` per l'anteprima futura della porzione di documento).
+
+## Mappa dei documenti e valutazione prudente (motore v2)
+
+Obiettivo: distinguere classificazione del documento, pertinenza rispetto al requisito, presenza, qualità e validità
+dell'evidenza, conformità del singolo documento e dell'organizzazione. L'assenza di un'evidenza **nel documento
+analizzato** non è automaticamente una non conformità.
+
+- **Catalogo documenti NIS2 come mappa** (`catalog_documents`, importato con «Aggiorna dalla normativa» dal file
+  `document_catalog` della normativa): per ogni documento aziendale atteso (POL-01, GOV-05…) i requisiti che dimostra.
+  I codici `GV.RR-02/1` del catalogo corrispondono 1:1 a `GV.RR-02.1` (verificato: 116 codici, stessi testi). È una
+  mappa interna: orienta classificazione e pertinenza, **non è mai citato come fonte normativa**. La ricerca dei
+  requisiti accetta entrambe le forme del codice; la scheda di ogni requisito mostra i documenti che lo dimostrano.
+- **Ambito dell'analisi**: `DOCUMENT_ANALYSIS` (predefinito) valuta ciò che i documenti caricati possono dimostrare;
+  `CORPUS_ANALYSIS` (scelta esplicita in «Nuova analisi») permette di concludere «Mancante» a livello aziendale solo se
+  i documenti attesi dal catalogo sono stati caricati.
+- **Classificazione su catalogo** (prompt `document_classification` v2.0.0): candidati = codici citati nel documento +
+  voci del catalogo più simili; il modello sceglie il documento del catalogo (o nessuno) e segnala incongruenze tra ciò
+  che il documento dichiara e ciò che contiene; la tipologia del catalogo (es. «Elenco») prevale su quella generica.
+  L'utente può indicare direttamente il documento del catalogo.
+- **Controlli deterministici su date e tabelle** (`temporal.py`, alla **data di analisi**): date impossibili, orari e
+  durate impossibili o non normalizzati, intervalli incoerenti, riesami/validità scaduti, aggiornamenti oltre la frequenza
+  dichiarata, eventi futuri presentati come avvenuti, scadenze di attività superate (distinte dal riesame del documento),
+  tabelle con righe incomplete o disallineate («tabella ambigua»).
+- **Valutazione** (prompt `requirement_analysis` v2.2.0): relazione documento–requisito PRIMA dello stato (PRIMARIO /
+  SECONDARIO / CORRELATO / FUORI_AMBITO); controllo soggetto–azione–oggetto; tipo di evidenza (diretta, indiretta,
+  dichiarazione); atto di approvazione (presa d'atto, redazione, pubblicazione… non sono approvazione) e competenza
+  dell'approvatore; obblighi separati dalle raccomandazioni implementative.
+- **Arbitro deterministico di pertinenza** (`key_overlap`, parole chiave dell'obbligo nelle evidenze): conferma
+  «oggetto diverso» solo se le parole chiave dell'obbligo sono davvero assenti dal passaggio citato, e vale solo per
+  elementi dichiarati pienamente presenti (blocca i falsi positivi, non crea falsi negativi); un elemento dato per
+  mancante ma con una frase pertinente citata (≥50% delle parole chiave) — o, nel documento giusto, un passaggio
+  mostrato che ne contiene ≥60% — è parziale, mai «mancante». Una dichiarazione prova una regola scritta (una
+  politica la dichiara), non un atto: indebolisce solo gli elementi di approvazione/adozione.
+- **Limitazioni dichiarate**: se il requisito chiede completezza (elenco, inventario, «tutti») e il documento dichiara
+  esclusioni o eccezioni («escluso», «senza ulteriore registrazione», «solo quando», «a discrezione»…), non può essere
+  CONFORME; le frasi sono mostrate nel risultato e nel report.
+- **Requirements Engine v2** (regole in testa a `engine.py`): PRIMARIO solo se lo assegna il catalogo; in analisi di
+  singolo documento CORRELATO/FUORI_AMBITO → NON_DETERMINABILE con «Verificare/creare/aggiornare il documento previsto
+  dal catalogo: …» (mai MANCANTE, nessun testo da aggiungere al documento sbagliato); evidenza su un oggetto diverso,
+  sole dichiarazioni o tabella ambigua non coprono un elemento; approvazione non dimostrata o futura → niente CONFORME;
+  requisiti su aggiornamento/periodicità con validità scaduta → niente CONFORME, e un documento previsto esistente ma
+  scaduto è PARZIALE, non MANCANTE; affidabilità alta/media/bassa e revisione umana obbligatoria nei casi dubbi.
+- **Regressione con documenti volutamente fallaci** (`tests/evaluation/fallacious/`, `regression_cases.toml`, separata dai
+  prompt di produzione): `python scripts/evaluate_analysis.py --regression` esegue l'intera pipeline su una copia del
+  database e controlla classificazione, anomalie, relazioni, stati e violazioni di sicurezza; include il test di
+  accettazione GOV-05.
 
 ## Valutazione della qualità (Fase 11)
 

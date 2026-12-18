@@ -72,6 +72,11 @@ def test_missing_periodicity_is_never_assessed_as_compliant():
     template = load_prompt("requirement_analysis")
     elements = "(validati da una persona)\n" + "\n".join(f"- {e['name']}: {e['description']}" for e in ELEMENTS)
     system, user = template.render(
+        analysis_date="30/09/2026", analysis_mode="DOCUMENT_ANALYSIS",
+        catalog_context="Documenti previsti dal catalogo per questo requisito: TEST-DOC – Procedura utenze "
+                        "privilegiate\nIl documento analizzato È tra quelli previsti per il requisito "
+                        "(relazione PRIMARIO).",
+        temporal_context="(nessuna data o anomalia rilevata dal sistema)",
         requirement_id=_Req.requirement_id, requirement_title=_Req.title, measure_code=_Req.measure_code,
         measure_description=_Req.measure_description, entity_type="importante", requirement_text=REQUIREMENT,
         elements=elements, regulatory_context=regulatory.context, documents="procedura_utenze.docx",

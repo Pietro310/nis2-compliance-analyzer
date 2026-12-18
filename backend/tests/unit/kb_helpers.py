@@ -143,3 +143,24 @@ def make_annex_pdf(points: list[tuple[str, int, str]]) -> bytes:
         y += 20
         page.insert_text((90, y), f"{point}. {text}", fontsize=11)
     return doc.tobytes()
+
+
+CATALOG_HEADER = ["Codice", "Categoria", "Nome documento (da usare)", "Tipo", "Natura", "Applicabilità",
+                  "Requisiti soddisfatti – essenziali (Allegato 2)", "Requisiti soddisfatti – importanti (Allegato 1)",
+                  "Approvazione CdA (App. C)", "Riesame / aggiornamento", "Contenuto minimo previsto dalla norma",
+                  "Note"]
+
+
+def make_document_catalog_xlsx(rows: list[tuple[str, str, str, str, str]]) -> bytes:
+    """NIS2 document catalog layout: (code, title, type, requirements essenziali, requirements importanti)."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Catalogo documenti"
+    ws.append(CATALOG_HEADER)
+    for code, title, doc_type, ess, imp in rows:
+        ws.append([code, "Governance", title, doc_type, "Richiesto", "Entrambi", ess, imp, "Sì", "Annuale", "", ""])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

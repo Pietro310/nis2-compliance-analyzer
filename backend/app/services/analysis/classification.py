@@ -49,6 +49,11 @@ class TopicOut(BaseModel):
 
 
 class ClassificationOut(BaseModel):
+    """Field order = reasoning order: catalog match first, generic type after."""
+
+    catalog_code: str = Field(max_length=20, description="Codice del catalogo tra i candidati, oppure NESSUNO")
+    catalog_confidence: Literal["alta", "media", "bassa"]
+    mismatch: str | None = Field(default=None, max_length=400)
     document_type: DocumentTypeValue
     confidence: Literal["alta", "media", "bassa"]
     rationale: str = Field(min_length=5, max_length=500)
@@ -91,13 +96,24 @@ class DocumentClassifier:
 
     def classify(
         self, content: DocumentContent, excerpt: Excerpt, *, filename: str, domains: dict[str, str],
-        declared_type: str | None,
+        declared_type: str | None, candidates: list[dict[str, Any]] | None = None,
+        declared_catalog_code: str | None = None,
     ) -> dict[str, Any]:
         template = self.template()
+        candidates = candidates or []
+        declared = []
+        if declared_type:
+            declared.append(f"Tipologia dichiarata dall'utente: {declared_type}")
+        if declared_catalog_code:
+            declared.append(f"Documento del catalogo dichiarato dall'utente: {declared_catalog_code}")
         system, user = template.render(
             domains="\n".join(f"{k}: {v}" for k, v in domains.items()) or "(catalogo senza domini)",
+            catalog_candidates="\n".join(
+                f"{c['code']} — {c['title']} — {c.get('doc_type') or '?'} — {c.get('category') or '?'}"
+                + (" (codice citato nel documento)" if c.get("mentioned") else "") for c in candidates)
+            or "(catalogo documenti non disponibile: scrivi NESSUNO)",
             filename=filename,
-            declared_type=(f"Tipologia dichiarata dall'utente: {declared_type}\n" if declared_type else ""),
+            declared_type="\n".join(declared) + ("\n" if declared else ""),
             excerpt=excerpt.full,
         )
         result = run_structured(self.llm, [ChatMessage("system", system), ChatMessage("user", user)],
@@ -124,7 +140,30 @@ class DocumentClassifier:
             seen.add(letter)
             topics.append({"domain": domains[letter], "letter": letter, "evidence_quote": quote,
                            "location": locate_quote(content, quote)})
+        by_code = {c["code"]: c for c in candidates}
+        code = value.catalog_code.strip().upper()
+        catalog = None
+        rejected_catalog = None
+        if code in by_code:
+            c = by_code[code]
+            catalog = {"code": code, "title": c["title"], "doc_type": (c.get("doc_type") or "").lower() or None,
+                       "category": c.get("category"), "confidence": value.catalog_confidence,
+                       "mentioned": bool(c.get("mentioned")), "origin": "classifier"}
+        elif code not in ("", "NESSUNO", "NONE"):
+            rejected_catalog = {"code": value.catalog_code, "reason": "codice non tra i candidati del catalogo"}
+        mentioned = [c["code"] for c in candidates if c.get("mentioned")]
+        mismatch = (value.mismatch or "").strip() or None
+        if mentioned and (catalog is None or catalog["code"] not in mentioned):
+            note = (f"Il documento cita il codice {', '.join(mentioned)} ma il contenuto "
+                    + (f"corrisponde a {catalog['code']}." if catalog
+                       else "non corrisponde a un documento del catalogo."))
+            mismatch = f"{mismatch} {note}".strip() if mismatch else note
         return {
+            "catalog": catalog,
+            "catalog_candidates": [{"code": c["code"], "score": c.get("score"), "mentioned": bool(c.get("mentioned"))}
+                                   for c in candidates],
+            "rejected_catalog": rejected_catalog,
+            "mismatch": mismatch,
             "document_type": value.document_type,
             "confidence": value.confidence,
             "rationale": value.rationale.strip(),
@@ -137,3 +176,39 @@ class DocumentClassifier:
             "prompt": template.ref,
             "llm": result.meta(),
         }
+
+
+CATALOG_INSTRUCTION = "Given a company document, retrieve the entry of the NIS2 document catalog that describes it"
+CATALOG_CANDIDATES = 8
+
+
+def catalog_candidates(
+    session: Session, embedder: Any, content: DocumentContent, excerpt: Excerpt, *, limit: int = CATALOG_CANDIDATES,
+) -> list[dict[str, Any]]:
+    """Catalog documents to offer the classifier: codes cited in the document first, then the most
+    similar entries (document profile vs catalog title/type/content)."""
+    from app.models.requirements import CatalogDocument
+    from app.services.analysis.discovery import cached_embeddings
+
+    catalog = list(session.scalars(select(CatalogDocument).order_by(CatalogDocument.code)))
+    if not catalog:
+        return []
+    text = content.full_text()
+    mentioned = {c.code for c in catalog if re.search(rf"(?<![A-Z0-9-]){re.escape(c.code)}(?![0-9])", text)}
+    entries = [f"{c.title}. Tipologia: {c.doc_type or ''}. Categoria: {c.category or ''}. {c.minimum_content or ''}"
+               for c in catalog]
+    vectors = cached_embeddings(session, embedder, entries)
+    profile = f"{content.metadata.title or ''}\n{excerpt.outline}\n{excerpt.text[:1500]}"
+    q = embedder.embed_queries([profile], instruction=CATALOG_INSTRUCTION)[0]
+    import numpy as np
+
+    m = np.asarray(vectors, dtype=np.float32)
+    m /= np.linalg.norm(m, axis=1, keepdims=True).clip(min=1e-9)
+    qv = np.asarray(q, dtype=np.float32)
+    scores = m @ (qv / (np.linalg.norm(qv) or 1.0))
+    ranked = sorted(range(len(catalog)), key=lambda i: -scores[i])
+    chosen = [i for i in range(len(catalog)) if catalog[i].code in mentioned]
+    chosen += [i for i in ranked if i not in chosen][: max(0, limit - len(chosen))]
+    return [{"code": catalog[i].code, "title": catalog[i].title, "doc_type": catalog[i].doc_type,
+             "category": catalog[i].category, "score": round(float(scores[i]), 4),
+             "mentioned": catalog[i].code in mentioned} for i in chosen]

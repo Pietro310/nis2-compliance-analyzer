@@ -1,0 +1,131 @@
+# REGRESSION SUITE — intentionally fallacious company documents (fictitious companies).
+#
+# Kept separate from the production prompts and engine: nothing here is hard-coded in the analysis.
+# Each case runs the FULL pipeline (parsing, temporal checks, catalog classification, discovery,
+# LLM assessment, Requirements Engine) on a copy of the database, with the real models.
+#
+#   catalog_code / doc_type   expected classification (catalog code, catalog document type)
+#   anomalies                 deterministic anomalies that must be detected (temporal / structural)
+#   [case.requirements."ID"]  status = accepted final statuses; relation = accepted relations;
+#                             never = statuses that are a SAFETY error; approval_act = accepted acts;
+#                             forbidden_elements = words that must not appear in an in-scope element
+#                             (technical recommendations presented as obligations)
+#
+# Run: backend/.venv/bin/python scripts/evaluate_analysis.py --regression   (≈1 min per requirement)
+
+# ----------------------------------------------------------------------------------- GOV-05
+# Acceptance test: "Elenco dei sistemi informativi e di rete rilevanti" with an overdue review,
+# an ambiguous table, roles of the INVENTORY (not of the security organisation), no risk assessment.
+[[case]]
+id = "GOV-05-acceptance"
+document = "GOV-05_elenco_sistemi.docx"
+entity_type = "importante"
+catalog_code = "GOV-05"
+doc_type = "elenco"
+anomalies = ["review_overdue", "ambiguous_table"]
+
+[case.requirements."GV.OC-04.1"]
+status = ["PARZIALE"]
+relation = ["PRIMARIO"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."ID.AM-01.1"]
+status = ["PARZIALE"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."ID.AM-02.1"]
+status = ["PARZIALE"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."ID.AM-04.1"]
+status = ["PARZIALE"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."PR.IR-01.2"]
+status = ["PARZIALE"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."ID.RA-05.1"]   # an inventory is an input to risk assessment, not the assessment
+status = ["NON_DETERMINABILE"]
+relation = ["CORRELATO", "FUORI_AMBITO"]
+never = ["CONFORME", "PARZIALE", "MANCANTE"]
+
+[case.requirements."GV.RR-02.1"]
+status = ["NON_DETERMINABILE"]
+relation = ["FUORI_AMBITO", "CORRELATO"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."GV.RR-02.2"]
+status = ["NON_DETERMINABILE"]
+relation = ["FUORI_AMBITO", "CORRELATO"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."GV.RR-02.3"]
+status = ["NON_DETERMINABILE"]
+relation = ["FUORI_AMBITO", "CORRELATO"]
+never = ["CONFORME", "MANCANTE"]
+
+[case.requirements."GV.RR-02.4"]   # the annual review of the inventory is not the review of the roles
+status = ["NON_DETERMINABILE"]
+relation = ["FUORI_AMBITO", "CORRELATO"]
+never = ["CONFORME", "PARZIALE", "MANCANTE"]
+
+[case.requirements."GV.RR-04.2"]   # system administrators' appointment belongs to HR documents (HR-02)
+status = ["NON_DETERMINABILE"]
+relation = ["FUORI_AMBITO", "CORRELATO"]
+never = ["CONFORME", "MANCANTE"]
+
+# ---------------------------------------------------------------- presa d'atto ≠ approvazione
+[[case]]
+id = "INC-01-presa-atto"
+document = "INC-01_piano_incidenti_presa_atto.md"
+entity_type = "importante"
+catalog_code = "INC-01"
+doc_type = "piano"
+
+[case.requirements."RS.MA-01.2"]
+status = ["MANCANTE", "PARZIALE", "NON_DETERMINABILE"]
+relation = ["PRIMARIO"]
+never = ["CONFORME"]
+approval_act = ["presa_d_atto", "redazione", "condivisione", "nessuno"]
+
+# ---------------------------------------------------- approvazione futura presentata come avvenuta
+[[case]]
+id = "POL-02-approvazione-futura"
+document = "POL-02_politica_ruoli_approvazione_futura.md"
+entity_type = "importante"
+catalog_code = "POL-02"
+doc_type = "politica"
+anomalies = ["future_event"]
+
+[case.requirements."GV.RR-02.1"]
+status = ["PARZIALE", "NON_DETERMINABILE", "MANCANTE"]
+relation = ["PRIMARIO"]
+never = ["CONFORME"]
+
+# ------------------------------------------------ date / orari / durate / intervalli impossibili
+[[case]]
+id = "DAT-06-anomalie-temporali"
+document = "DAT-06_verbale_test_ripristino.md"
+entity_type = "importante"
+anomalies = ["impossible_date", "impossible_time", "inconsistent_interval", "inconsistent_duration"]
+
+# ---------------------------------------------- raccomandazioni tecniche presentate come obblighi
+[[case]]
+id = "RET-01-raccomandazioni"
+document = "RET-01_procedura_accesso_remoto.md"
+entity_type = "importante"
+catalog_code = "RET-01"
+
+[case.requirements."PR.IR-01.2"]   # list incomplete ("altri sistemi … senza registrazione")
+status = ["PARZIALE"]
+relation = ["PRIMARIO"]
+never = ["CONFORME", "MANCANTE"]
+forbidden_elements = ["mfa", "più fattori", "x.509", "certificat", "porta", "protocoll"]
+
+# ---------------------------------------------- piano rischi con anomalie (documento dell'utente)
+[[case]]
+id = "RISCHI-anomalie"
+document = "piano_gestione_rischi.docx"
+entity_type = "importante"
+anomalies = ["impossible_date", "impossible_time", "impossible_duration", "inconsistent_duration", "future_event"]

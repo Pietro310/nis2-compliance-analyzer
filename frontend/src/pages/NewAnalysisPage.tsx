@@ -3,11 +3,12 @@ import { Link, useNavigate } from "react-router-dom";
 import { MultiFileDropzone } from "../components/analysis/MultiFileDropzone";
 import { ErrorNotice } from "../components/common/ErrorNotice";
 import { Field } from "../components/common/Field";
+import { HelpTip } from "../components/common/HelpTip";
 import { PageHeader, SectionTitle } from "../components/common/PageHeader";
 import { useResource } from "../hooks/useResource";
 import { analysisService } from "../services/analysisService";
 import { ApiError } from "../services/apiClient";
-import type { CompanyDocument, CompanyDocumentType } from "../types/analysis";
+import type { AnalysisMode, CatalogDocument, CompanyDocument, CompanyDocumentType } from "../types/analysis";
 import type { EntityType } from "../types/knowledge";
 import { formatBytes, splitList } from "../utils/format";
 import { DOCUMENT_TYPE_LABELS } from "../utils/labels";
@@ -20,6 +21,13 @@ interface UploadItem {
   doc?: CompanyDocument;
   error?: ApiError;
   declaredType: CompanyDocumentType | "";
+  catalogCode: string;
+}
+
+function groupByCategory(docs: CatalogDocument[]): [string, CatalogDocument[]][] {
+  const groups = new Map<string, CatalogDocument[]>();
+  for (const d of docs) groups.set(d.category ?? "Altro", [...(groups.get(d.category ?? "Altro") ?? []), d]);
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
 const asApiError = (err: unknown) => (err instanceof ApiError ? err : new ApiError(String(err), "UNKNOWN", 0));
@@ -27,6 +35,8 @@ const asApiError = (err: unknown) => (err instanceof ApiError ? err : new ApiErr
 export function NewAnalysisPage() {
   const navigate = useNavigate();
   const readiness = useResource((s) => analysisService.readiness(s), []);
+  const catalog = useResource((s) => analysisService.catalogDocuments(s), []);
+  const [mode, setMode] = useState<AnalysisMode>("DOCUMENT_ANALYSIS");
   const [items, setItems] = useState<UploadItem[]>([]);
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
@@ -43,7 +53,7 @@ export function NewAnalysisPage() {
 
   const addFiles = async (files: File[]) => {
     const fresh = files.map((f, i) => ({ key: `${Date.now()}-${i}-${f.name}`, name: f.name, size: f.size,
-      state: "uploading" as const, declaredType: "" as const }));
+      state: "uploading" as const, declaredType: "" as const, catalogCode: "" }));
     setItems((xs) => [...xs, ...fresh]);
     for (const [i, item] of fresh.entries()) {  // sequential: validation errors are reported per file
       try {
@@ -78,8 +88,9 @@ export function NewAnalysisPage() {
     try {
       const a = await analysisService.create({
         title: title || undefined, company_name: company || undefined, project_name: project || undefined,
-        entity_type: entityType, sectors: splitList(sectors), notes: notes || undefined,
-        documents: uploaded.map((x) => ({ document_id: x.doc!.id, declared_type: x.declaredType || undefined })),
+        entity_type: entityType, analysis_mode: mode, sectors: splitList(sectors), notes: notes || undefined,
+        documents: uploaded.map((x) => ({ document_id: x.doc!.id, declared_type: x.declaredType || undefined,
+          catalog_code: x.catalogCode || undefined })),
       });
       navigate(`/analyses/${a.id}`);
     } catch (err) {
@@ -121,7 +132,10 @@ export function NewAnalysisPage() {
         <MultiFileDropzone onFiles={(f) => void addFiles(f)} disabled={busy || blocked} maxSizeMb={r?.max_upload_size_mb ?? 50} />
         {items.length > 0 && (
           <table className="table">
-            <thead><tr><th>File</th><th>Stato</th><th>Che documento è? (facoltativo)</th><th /></tr></thead>
+            <thead><tr><th>File</th><th>Stato</th><th>Che documento è? (facoltativo) <HelpTip>Se sai a quale
+              documento del Catalogo documenti NIS2 corrisponde (es. «GOV-05 – Elenco dei sistemi rilevanti»),
+              sceglilo: il sistema saprà subito quali requisiti spettano a questo documento. Se non lo sai, lo propone
+              il sistema leggendo il contenuto.</HelpTip></th><th /></tr></thead>
             <tbody>
               {items.map((x) => (
                 <tr key={x.key}>
@@ -133,12 +147,21 @@ export function NewAnalysisPage() {
                       <div className="small">{x.error?.message}</div></>}
                   </td>
                   <td>
-                    {x.state === "uploaded" && (
+                    {x.state === "uploaded" && (catalog.data && catalog.data.length > 0 ? (
+                      <select value={x.catalogCode} onChange={(e) => patch(x.key, { catalogCode: e.target.value })}>
+                        <option value="">Non lo so (lo propone il sistema)</option>
+                        {groupByCategory(catalog.data).map(([cat, docs]) => (
+                          <optgroup key={cat} label={cat}>
+                            {docs.map((d) => <option key={d.code} value={d.code}>{d.code} – {d.title}</option>)}
+                          </optgroup>
+                        ))}
+                      </select>
+                    ) : (
                       <select value={x.declaredType} onChange={(e) => patch(x.key, { declaredType: e.target.value as CompanyDocumentType | "" })}>
                         <option value="">Non lo so (lo propone il sistema)</option>
                         {Object.entries(DOCUMENT_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
-                    )}
+                    ))}
                   </td>
                   <td>{x.state !== "uploading" && (
                     <button className="button button--small" onClick={() => void remove(x)}>Rimuovi</button>)}</td>
@@ -165,6 +188,21 @@ export function NewAnalysisPage() {
                   onChange={() => setEntityType(value)} />
                 <span><strong>{label}</strong><span className="muted small">{text}
                   {r ? ` ${r.catalog_by_entity_type[value] ?? 0} requisiti da considerare.` : ""}</span></span>
+              </label>
+            ))}
+        </div>
+        <h3 className="section-title" style={{ marginTop: 18 }}>Cosa stai verificando? <HelpTip>Con «Uno o alcuni
+          documenti» il sistema valuta solo ciò che quei documenti possono dimostrare: se un requisito spetta a un altro
+          documento (es. le nomine degli amministratori in un documento HR), non viene segnato come mancante ma come «da
+          verificare in un altro documento». Con «Tutta la documentazione» i requisiti possono risultare mancanti per
+          l'intera azienda, ma solo se i documenti previsti dal catalogo sono stati caricati.</HelpTip></h3>
+        <div className="choice-grid" role="radiogroup" aria-label="Ambito dell'analisi">
+          {([["DOCUMENT_ANALYSIS", "Uno o alcuni documenti", "Verifico cosa dimostrano questi documenti. Consigliato."],
+             ["CORPUS_ANALYSIS", "Tutta la documentazione dell'azienda", "Sto caricando tutti i documenti NIS2: il sistema può concludere che un requisito manca."]] as const)
+            .map(([value, label, text]) => (
+              <label key={value} className={`choice${mode === value ? " choice--selected" : ""}`}>
+                <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
+                <span><strong>{label}</strong><span className="muted small">{text}</span></span>
               </label>
             ))}
         </div>

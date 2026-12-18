@@ -36,7 +36,8 @@ GROUNDED_QUOTE = "I ruoli sono riesaminati almeno ogni due anni"
 
 
 def classification(*topics: tuple[str, str], doc_type: str = "politica") -> str:
-    return json.dumps({"document_type": doc_type, "confidence": "alta",
+    return json.dumps({"catalog_code": "NESSUNO", "catalog_confidence": "bassa", "mismatch": None,
+                       "document_type": doc_type, "confidence": "alta",
                        "rationale": "Il titolo dichiara una politica di sicurezza.",
                        "topics": [{"domain": d, "evidence_quote": q} for d, q in topics]})
 

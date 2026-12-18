@@ -29,3 +29,4 @@ knowledge-base/
 .DS_Store
 .idea/
 .vscode/
+._*

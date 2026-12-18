@@ -48,7 +48,9 @@ class Settings(BaseSettings):
     llm_request_timeout_s: float = 600.0
     embedding_request_timeout_s: float = 120.0
     ollama_max_retries: int = 2
-    llm_num_ctx: int = 8192
+    # Prompt v2 of the requirement analysis uses up to ~6k input tokens + ~2k of structured answer: 12k leaves
+    # margin so Ollama never silently shifts (truncates) the context.
+    llm_num_ctx: int = 12288
     llm_temperature: float = 0.1
     # Fixed sampling seed: same input + model + machine => same answer (reproducible analyses and
     # stable quality gates). None = random seed.
@@ -118,8 +120,8 @@ class Settings(BaseSettings):
     # Requirement-by-requirement analysis (Phase 8). Budgets fit qwen3.5:9b with LLM_NUM_CTX=8192:
     # instructions ~900 + requirement ~300 + regulatory sources (RAG_CONTEXT_MAX_TOKENS 2500)
     # + company evidence + structured answer ~900.
-    analysis_evidence_top_k: int = 5
-    analysis_evidence_max_tokens: int = 1800
+    analysis_evidence_top_k: int = 6
+    analysis_evidence_max_tokens: int = 2200
     # Below this similarity the best company passage is weak evidence: the finding needs human review.
     analysis_evidence_min_score: float = 0.55
     # Keep the original uploaded files after the analysis (extracted content and

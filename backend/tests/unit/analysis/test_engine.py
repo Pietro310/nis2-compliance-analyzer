@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from app.services.analysis.engine import element_coverage, evaluate
@@ -111,3 +113,108 @@ def test_when_no_element_is_anchored_all_model_elements_are_kept():
     elements = [{**el("Approvazione del piano", "MISSING", False), "in_scope": False}]
     r = run("MANCANTE", elements, catalog=[], source="none")
     assert r.engine_status == "MANCANTE" and r.status == "MANCANTE"  # never NON_DETERMINABILE for this
+
+
+# ------------------------------------------------------------------ engine v2: scope, relation, checks
+def v2(llm_status, elements, **kw):
+    return evaluate(llm_status=llm_status, llm_confidence=0.9, model_elements=elements, catalog_elements=[],
+                    elements_source="validated", company_citations=kw.pop("citations", 1), weak_evidence=False,
+                    output_issue_types=[], **kw)
+
+
+def test_relation_is_primary_only_when_the_catalog_assigns_the_requirement():
+    assert v2("PARZIALE", [el("A", "PARTIAL")], relation="PRIMARIO").relation == "SECONDARIO"
+    assert v2("PARZIALE", [el("A", "PARTIAL")], relation="FUORI_AMBITO", catalog_listed=True).relation == "PRIMARIO"
+
+
+def test_document_analysis_never_concludes_missing_for_another_documents_requirement():
+    docs = [{"code": "HR-02", "title": "Nomine degli amministratori di sistema"}]
+    for rel in ("FUORI_AMBITO", "CORRELATO"):
+        r = v2("MANCANTE", [el("Nomina", "MISSING", False)], relation=rel, expected_documents=docs)
+        assert r.status == "NON_DETERMINABILE" and r.drop_suggested_text
+        assert r.catalog_action == "Verificare/creare/aggiornare il documento previsto dal catalogo: " \
+                                   "HR-02 – Nomine degli amministratori di sistema."
+        assert r.cause and r.review_reasons
+    # a primary/secondary document can be MANCANTE
+    assert v2("MANCANTE", [el("X", "MISSING", False)], relation="SECONDARIO").status == "MANCANTE"
+
+
+def test_corpus_analysis_missing_only_if_the_expected_document_was_uploaded():
+    docs = [{"code": "RIS-02", "title": "Valutazione del rischio"}]
+    r = v2("MANCANTE", [el("X", "MISSING", False)], relation="FUORI_AMBITO", mode="CORPUS_ANALYSIS",
+           expected_documents=docs, corpus_codes={"GOV-05"})
+    assert r.status == "NON_DETERMINABILE" and "RIS-02" in r.catalog_action
+    r = v2("MANCANTE", [el("X", "MISSING", False)], relation="FUORI_AMBITO", mode="CORPUS_ANALYSIS",
+           expected_documents=docs, corpus_codes={"RIS-02"})
+    assert r.status == "MANCANTE"
+
+
+def test_expired_review_prevents_compliance_and_outdated_is_not_missing():
+    r = v2("CONFORME", [el("Elenco", "FOUND")], requirement_temporal=True, temporal_problem=True,
+           temporal_reasons=["riesame scaduto"])
+    assert r.status == "PARZIALE" and "temporal_problem" in r.caps
+    r = v2("MANCANTE", [el("Elenco aggiornato", "MISSING", False)], catalog_listed=True, temporal_problem=True,
+           requirement_temporal=True)
+    assert r.status == "PARZIALE" and any("non risulta aggiornato" in x for x in r.rules)
+    # without a validity problem a primary document without the evidence stays MANCANTE
+    assert v2("MANCANTE", [el("X", "MISSING", False)], catalog_listed=True).status == "MANCANTE"
+
+
+def test_same_action_on_another_object_is_not_evidence():
+    e = {**el("Riesame dei ruoli", "FOUND"), "object_match": False, "evidence_object": "inventario"}
+    r = v2("CONFORME", [e])
+    assert r.status == "MANCANTE" and r.coverage == {"OBJECT_MISMATCH": 1}
+
+
+def test_declarations_and_ambiguous_tables_are_not_full_proof():
+    decl = {**el("Approvazione", "FOUND"), "evidence_kinds": ["dichiarazione"]}
+    assert v2("CONFORME", [decl]).status == "PARZIALE"
+    amb = {**el("Elenco", "FOUND"), "ambiguous_only": True}
+    r = v2("CONFORME", [amb], ambiguous_evidence=True)
+    assert r.status == "PARZIALE" and "ambiguous_table" in r.caps
+
+
+def test_acknowledgement_is_not_approval_and_competence_matters():
+    ok = [el("Contenuti del piano", "FOUND")]
+    presa = v2("CONFORME", ok, approval={"required": True, "act": "presa_d_atto", "approver": "CdA",
+                                         "competent": True})
+    assert presa.status == "PARZIALE" and "presa d atto" in presa.approval["reason"]
+    wrong = v2("CONFORME", ok, approval={"required": True, "act": "approvazione", "approver": "Responsabile IT",
+                                         "competent": False})
+    assert wrong.status == "PARZIALE" and "non competente" in wrong.approval["reason"]
+    future = v2("CONFORME", ok, analysis_date=date(2026, 9, 30),
+                approval={"required": True, "act": "delibera", "competent": True, "date": "15/03/2027"})
+    assert future.status == "PARZIALE" and "futura" in future.approval["reason"]
+    good = v2("CONFORME", ok, approval={"required": True, "act": "delibera", "competent": True})
+    assert good.status == "CONFORME" and good.approval["coverage"] == "COVERED"
+    unknown = v2("CONFORME", ok, approval={"required": True, "act": "approvazione", "competent": None})
+    assert unknown.status == "PARZIALE"  # one element covered, the approval not determinable
+
+
+def test_confidence_label_and_mandatory_review():
+    r = v2("CONFORME", [el("A", "FOUND")])
+    assert r.confidence_label == "alta" and not r.review_reasons
+    r = v2("CONFORME", [el("A", "FOUND")], borderline_classification=True)
+    assert r.confidence_label == "media" and r.review_reasons
+    r = v2("MANCANTE", [el("A", "MISSING", False)], relation="CORRELATO")
+    assert r.confidence_label in ("media", "bassa") and r.review_reasons
+
+
+def test_a_declaration_proves_a_written_rule_but_not_an_approval():
+    rule = {**el("Principio del minimo privilegio", "FOUND"), "evidence_kinds": ["dichiarazione"]}
+    assert v2("CONFORME", [rule]).status == "CONFORME"
+    appr = {**el("Approvazione del piano", "FOUND"), "evidence_kinds": ["dichiarazione"]}
+    assert v2("CONFORME", [appr]).status == "PARZIALE"
+
+
+def test_object_mismatch_counts_only_when_confirmed():
+    flagged = {**el("Riesame dei ruoli", "FOUND"), "object_match": False}
+    assert v2("CONFORME", [{**flagged, "mismatch_confirmed": True}]).status == "MANCANTE"
+    assert v2("CONFORME", [{**flagged, "mismatch_confirmed": False}]).status == "CONFORME"
+
+
+def test_declared_exclusions_prevent_compliance_of_a_completeness_requirement():
+    r = v2("CONFORME", [el("Elenco", "FOUND")],
+           scope_limitations=["Altri sistemi possono essere resi accessibili senza ulteriore registrazione."])
+    assert r.status == "PARZIALE" and any("limitazioni" in x for x in r.rules) and r.review_reasons
+    assert v2("CONFORME", [el("Elenco", "FOUND")], scope_limitations=[]).status == "CONFORME"
